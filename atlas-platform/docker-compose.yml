@@ -1,0 +1,77 @@
+services:
+  atlas-app:
+    build: .
+    command: ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://atlas:${ATLAS_DB_PASSWORD:-change-me}@postgres:5432/atlas_core
+      POLYMER_DATABASE_URL: postgresql+psycopg://atlas:${ATLAS_DB_PASSWORD:-change-me}@postgres:5432/atlas_polymer
+      ATLAS_KEYRING_FILE: /run/atlas-keys/ring.json
+      ATLAS_STORAGE_ROOT: /var/lib/atlas/storage
+    ports:
+      - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_PORT:-28803}:8000"
+    volumes:
+      - atlas-keyring:/run/atlas-keys:ro
+      - atlas-storage:/var/lib/atlas/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  atlas-worker:
+    build: .
+    command: ["python", "-m", "apps.worker.main"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://atlas:${ATLAS_DB_PASSWORD:-change-me}@postgres:5432/atlas_core
+      POLYMER_DATABASE_URL: postgresql+psycopg://atlas:${ATLAS_DB_PASSWORD:-change-me}@postgres:5432/atlas_polymer
+      ATLAS_STORAGE_ROOT: /var/lib/atlas/storage
+    volumes:
+      - atlas-storage:/var/lib/atlas/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: atlas_core
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${ATLAS_DB_PASSWORD:-change-me}
+    volumes:
+      - atlas-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U atlas -d atlas_core"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    profiles: [object-storage]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-atlas}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me}
+    volumes:
+      - atlas-minio:/data
+    ports:
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19001:9001"
+    restart: unless-stopped
+
+volumes:
+  atlas-keyring:
+  atlas-pg:
+  atlas-storage:
+  atlas-minio:

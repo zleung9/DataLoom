@@ -1,0 +1,6 @@
+[
+  {"module":"literature","metadata":{"title":"Atlas sample dual","doi":"10.1234/atlas-example","authors":["Sample"],"year":"2026","venue":"Demo","category":"Example"},"paths":["paper.pdf","article.md","figure.png"]},
+  {"module":"literature","metadata":{"title":"Atlas sample PDF"},"paths":["only.pdf"]},
+  {"module":"polymer","metadata":{"name":"Atlas CSV","category":"Example","description":"Synthetic measurements","tags":["demo"],"message":"First version"},"paths":["first.csv"]},
+  {"module":"bench","metadata":{"dataset_id":"atlas-example","name":"Atlas questions","version":"v1","metric":"Mean of graded responses","description":"Synthetic questions"},"paths":["questions.jsonl","figure.png"]}
+]

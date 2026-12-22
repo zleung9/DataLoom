@@ -1,0 +1,9 @@
+.venv*
+__pycache__/
+*.py[cod]
+*.db
+storage/
+smoke-storage/
+.pytest_cache/
+.env
+components/**/release/*.sqlite

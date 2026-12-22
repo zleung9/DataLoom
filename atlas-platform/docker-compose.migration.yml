@@ -1,0 +1,33 @@
+# Configure reader IDs and source paths for your own archive.
+services:
+  atlas-app: &readers
+    user: "${ATLAS_ARCHIVE_USER:?set reader UID and GID}"
+    group_add: ["10001"]
+    environment:
+      LEGACY_POLYMER_ROOT: /legacy/polymer
+      LEGACY_LITERATURE_ROOT: /legacy/papers
+      LEGACY_BENCH_DB: /legacy/board.sqlite
+    volumes:
+      - type: volume
+        source: polymer-archive
+        target: /legacy/polymer
+        read_only: true
+        volume:
+          nocopy: true
+      - type: bind
+        source: ${ATLAS_PAPERS_PATH:?set absolute literature directory}
+        target: /legacy/papers
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ATLAS_BOARD_DB:?set absolute board SQLite path}
+        target: /legacy/board.sqlite
+        read_only: true
+        bind:
+          create_host_path: false
+  atlas-worker: *readers
+volumes:
+  polymer-archive:
+    external: true
+    name: ${ATLAS_POLYMER_VOLUME:?set source volume name}
