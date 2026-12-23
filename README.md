@@ -2,6 +2,7 @@
 
 DataLoom 0.5.1 统一管理 Polymer、Literature 和 Bench 的科研数据、文件传输与发布审核。
 
+- [更新日志](CHANGELOG.md)
 - [项目和本地运行说明](atlas-platform/README.md)
 - [数据传输与示例](atlas-platform/TRANSFER.md)
 - [个人密钥与 HTTPS 配置](atlas-platform/KEYS.md)
