@@ -1,4 +1,4 @@
-"""Run on a fresh atlas_checkNNNN clone after 008. No live credentials."""
+"""Run on a fresh atlas_checkNNNN clone after 011 and 012. No live credentials."""
 
 import os, sys, re, hashlib, secrets, io, zipfile
 from sqlalchemy.engine import make_url
@@ -13,7 +13,7 @@ import apps.api.main as app
 from apps.worker.main import once
 from sqlalchemy import text
 
-c = TestClient(app.app,base_url="https://testserver")
+c = TestClient(app.app, base_url="https://testserver")
 
 
 def call(path, k="", method="get", code=200, headers=None, **kw):
@@ -49,20 +49,17 @@ def key(tok, scopes):
 
 
 mods = ["literature", "polymer", "bench"]
-_, a = account()
+aid, a = account()
+with app.SessionLocal.begin() as db:
+    db.get(app.User, aid).role = "admin"
+    db.query(app.UserModuleRole).filter_by(user_id=aid).update({"role": "admin"})
 owner, u = account()
 reader, r = account()
-_, denied = account()
-for uid, role in [(owner, "contributor"), (reader, "viewer")]:
-    call(
-        "admin/users/" + uid + "/access",
-        a,
-        "put",
-        json=dict(approved=True, allow_upload=uid == owner),
-    )
+did, denied = account()
+for uid, role in [(reader, "viewer"), (did, "none")]:
     for m in mods:
         call(f"admin/users/{uid}/modules/{m}", a, "put", json=dict(role=role))
-_, admin = key(a, [m + ":upload" for m in mods])
+_, admin = key(a, [m + ":admin" for m in mods])
 _, up = key(u, [m + ":upload" for m in mods])
 _, down = key(r, [m + ":download" for m in mods])
 _, wrong = key(u, ["bench:upload"])
@@ -73,10 +70,11 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def stage(m, files, meta, target="", v="", bad=False, probe=False):
+def stage(m, files, meta, target="", v="", bad=False, probe=False, **extra):
     body = dict(
         module=m,
         metadata=meta,
+        **extra,
         target=target,
         base_version=v,
         files=[
@@ -132,10 +130,58 @@ def release(url, code=200):
     call(url + "/validate", up, "post", code)
     if code != 200:
         return
+    draft = call(url, up).json()
+    assert draft["state"] == "draft"
+    call(url, r, code=403)
+    assert not call(
+        "publications?review=true&state=review&job=" + draft["id"], a
+    ).json()["items"]
+
+    def move(op, k, rev, code=200):
+        return call(
+            url + "/" + op + "?revision=" + str(rev),
+            k,
+            "post",
+            code,
+            json={"reason": "请核对分类"},
+        ).json()
+
+    move("submit", up, 2)
+    move("withdraw", up, 3)
+    move("submit", up, 4)
+    move("reject", admin, 5)
+    assert call(url, up).json()["error"] == "请核对分类"
+    with app.SessionLocal.begin() as db:
+        db.execute(
+            text(
+                "update transfer_jobs set updated_at=now()-interval '9 days' where id=:j"
+            ),
+            dict(j=draft["id"]),
+        )
+    from apps.worker.main import cleanup
+
+    cleanup()
+    move("submit", up, 6)
+    move("publish", admin, 3, 409)
+    if not draft["spec"]["target"]:
+        prefix = draft["module"] + (
+            "/papers/" if draft["module"] == "literature" else "/datasets/"
+        )
+        call(prefix + draft["result"]["resource_id"], r, code=404)
+        call(
+            "exports",
+            down,
+            "post",
+            404,
+            json=dict(
+                module=draft["module"],
+                resources=[dict(id=draft["result"]["resource_id"])],
+            ),
+        )
     call(url + "/publish", up, "post", 403)
 
     def publish():
-        return call(url + "/publish", admin, "post").json()["result"]
+        return move("publish", admin, 7)["result"]
 
     f = call(url, up).json()["spec"]["files"][0]
     review_path = url + "/files/" + f["file_id"]
@@ -148,6 +194,16 @@ def release(url, code=200):
         first, second = pool.map(lambda _: publish(), range(2))
     result = first
     assert second == result == publish()
+    if not draft["spec"]["target"]:
+        path = (
+            draft["module"]
+            + ("/papers/" if draft["module"] == "literature" else "/datasets/")
+            + first["resource_id"]
+        )
+        move("hide", admin, 8)
+        call(path, r, code=404)
+        move("restore", admin, 9)
+        call(path, r)
     print("Published", result["url"], flush=True)
     return result["resource_id"]
 
@@ -214,11 +270,46 @@ big_task = stage(
     "polymer", {"directory/file.txt": big}, dict(meta, name="Large transfer")
 )
 call(big_task + "/validate", up, "post")
-call(big_task + "/cancel", up, "post")
+call(big_task + "/cancel?revision=2", up, "post")
 from apps.worker.main import cleanup
 
 cleanup()
-assert call(big_task, up).json()["state"] == "expired"
+assert call(big_task, up).json()["state"] == "cancelled"
+# Force an interruption between the archive commit and core transaction commit.
+from apps.api.modules import jobs, publication
+
+legacy = call(
+    "polymer/uploads",
+    up,
+    "post",
+    201,
+    files={"file": ("legacy.txt", b"legacy")},
+    data={"dataset_id": d},
+).json()
+batch = call(
+    "polymer/batches",
+    up,
+    "post",
+    201,
+    json=dict(
+        dataset_id=d,
+        base_version="2",
+        files=[dict(file_id=legacy["file_id"], path="legacy.txt")],
+    ),
+).json()
+assert batch["status"] == "draft"
+call("polymer/batches/" + batch["id"] + "/publish", admin, "post", 409)
+call("uploads/" + batch["id"] + "/submit?revision=1", up, "post")
+with app.SessionLocal() as db:
+    publication.transition(
+        app, db, db.get(app.User, aid), jobs.fetch(db, batch["id"], True), "publish", 2
+    )
+    db.rollback()
+publication.reconcile(app)
+publication.reconcile(app)
+assert call("uploads/" + batch["id"], up).json()["state"] == "published"
+assert get(path)["version"] == "3" and get(path + "/versions")["total"] == 3
+print("Legacy batch, archive commit interruption and repeated recovery OK")
 print("Polymer resume, deny, SHA, idempotency, v1/v2, stale and two snapshots OK")
 l = "literature"
 t = dict(
@@ -244,6 +335,14 @@ release(
     stage(l, {"article.md": s["article.md"], "figure.png": s["figure.png"]}, {}, pid2)
 )
 assert get("literature/papers/" + pid2)["has_md"]
+newfile = s["paper.pdf"].replace(b"%PDF-", b"%PDF-1")
+rev = stage(
+    l, {"revision.pdf": newfile}, dict(t, title="revised"), pid, pid, edition=True
+)
+assert get("literature/papers/" + pid)["title"] == t["title"]
+release(rev)
+assert get("literature/papers/" + pid)["title"] == "revised"
+assert get("literature/papers/" + pid + "/files")["total"] == 1
 print("Literature DOI, PDF only, dual, images, dedup and multi-paper ZIP OK")
 b = "bench"
 meta = dict(
@@ -292,6 +391,48 @@ for q in ["Q1", "Q2", "Q3"]:
         call("bench/figures/" + old["assets"][0][7:71], down).content == s["figure.png"]
     )
 call(base, denied, code=403)
+from apps.api.modules import publication
+
+with app.SessionLocal.begin() as db:
+    for i in range(25):
+        db.add(
+            app.User(
+                username="bulk" + str(i),
+                email="bulk" + str(i) + "@example.invalid",
+                passphrase_hash="!",
+            )
+        )
+users = call("admin/users?q=bulk&targets=true", a).json()
+assert len(users) == 25
+users.pop(3)
+users[1]["revision"] = 77
+users.append(dict(id=aid, revision=1))
+cmd = dict(action="grant", items=users, active=False)
+response = call("actions", a, "post", json=cmd).json()
+assert not response["done"]
+for _ in range(2):
+    with app.SessionLocal.begin() as db:
+        assert publication.once(app, db)
+report = call("actions/" + response["id"], a).json()
+assert report["done"]
+assert [
+    sum(x["status"] == s for x in report["results"])
+    for s in ["success", "failed", "skipped"]
+] == [23, 1, 1]
+call("actions/" + response["id"], u, code=404)
+active = call("admin/users?q=bulk&active=false&targets=true", a).json()
+assert len(active) == 23
+for change in [dict(modules={m: "contributor" for m in mods}), dict(active=True)]:
+    items = call("admin/users?q=bulk&active=false&targets=true", a).json()
+    assert len(items) == 23
+    call("actions", a, "post", json=dict(action="grant", items=items, **change))
+    for _ in range(2):
+        with app.SessionLocal.begin() as db:
+            assert publication.once(app, db)
+call("admin/users/" + reader + "/modules/bench", a, "put", json=dict(role="admin"))
+call("admin/users/" + owner + "/modules/polymer", r, "put", 403, json=dict(role="none"))
+call("admin/users/" + owner + "/modules/bench", r, "put", json=dict(role="contributor"))
+print("Bulk cross-page exclusion, stale, denied, recovery and module boundary OK")
 assert call("jobs", a).json()["items"] is not None
 with app.SessionLocal.begin() as db:
     print(

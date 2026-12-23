@@ -88,7 +88,7 @@ class Client:
             )
         print(task["id"], task["state"], flush=True)
         path = "uploads/" + task["id"]
-        if task["state"] in ("published", "review"):
+        if task["state"] in ("published", "review", "draft", "rejected"):
             return task
         if task["state"] not in ("uploaded", "uploading", "invalid"):
             raise RuntimeError(task["state"])
@@ -159,9 +159,11 @@ if __name__ == "__main__":
         for entry in entries:
             task = c.upload(entry, Path(arg).parent, extra[0] if extra else None)
             print(task["id"], task["state"])
-    elif mode == "publish":
-        for jid in [arg, *extra]:
-            print(c.call("uploads/" + jid + "/publish", method="POST")["result"])
+    elif mode in ("submit", "withdraw", "publish"):
+        revision = int(extra[0])
+        print(
+            c.call(f"uploads/{arg}/{mode}?revision={revision}", method="POST")["state"]
+        )
     elif mode == "export":
         c.export(json.loads(Path(arg).read_text()), extra[0])
     elif mode == "download":

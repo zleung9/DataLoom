@@ -4,6 +4,7 @@ services:
     user: "${ATLAS_ARCHIVE_USER:?set reader UID and GID}"
     group_add: ["10001"]
     environment:
+      ATLAS_HTTP_ORIGIN: "${ATLAS_HTTP_ORIGIN:-}"
       LEGACY_POLYMER_ROOT: /legacy/polymer
       LEGACY_LITERATURE_ROOT: /legacy/papers
       LEGACY_BENCH_DB: /legacy/board.sqlite

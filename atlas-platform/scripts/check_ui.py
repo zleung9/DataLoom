@@ -45,8 +45,6 @@ def identity(label, role):
     )
     uid = req("auth/register", "", "POST", 201, json=body)["id"]
     with app.SessionLocal.begin() as db:
-        db.get(app.AccountAccess, uid).approved = True
-        db.get(app.AccountAccess, uid).allow_upload = role != "viewer"
         db.scalar(
             select(app.UserModuleRole).where(
                 app.UserModuleRole.user_id == uid,
@@ -81,13 +79,14 @@ def publish(token, files, target="", base=""):
         module="polymer",
         base_version=base,
         target=target,
-        metadata=dict(message="append")
+        metadata=dict(message="append", purposes=["预训练", "结构化"])
         if target
         else dict(
             name="Studio QA " + suffix,
             slug="studio-" + suffix,
             description="isolated UI regression",
             category="test",
+            tags=["研究标签", "后训练"],
         ),
         files=[dict(path=k, size=len(v), sha256=sha(v)) for k, v in files.items()],
     )
@@ -111,7 +110,8 @@ def publish(token, files, target="", base=""):
         )
     req(url + "/validate", token, "POST")
     req(url + "/publish", token, "POST", 403)
-    return req(url + "/publish", release, "POST")["result"]["resource_id"]
+    req(url + "/submit?revision=2",token,"POST")
+    return req(url + "/publish?revision=3", release, "POST")["result"]["resource_id"]
 
 
 long = "开头\n" + "中文测试<>&" * 310 + "\n尾部校验✓"
@@ -139,13 +139,25 @@ try:
     B, b = identity("ReviewerB", "admin")
     C, c = identity("ReaderC", "viewer")
     D, d = identity("AuthorD", "contributor")
-    release = issue(b, "upload")
+    release = issue(b, "admin")
     down = issue(c, "download")
     up = issue(a, "upload")
     req("auth/api-keys/" + keys[-1][1] + "/reveal", b, "POST", 404)
     resource = publish(up, files)
     publish(issue(d, "upload"), {"next.csv": b"a,b\n1,2\n"}, resource, "1")
     path = "polymer/datasets/" + resource
+    # Filters must intersect with research tags, and apply before pagination.
+    for purpose in ["预训练", "结构化"]:
+        data = req(f"polymer/datasets?purpose={purpose}&tag=研究标签&category=test&q={resource}&limit=1&formats=true", c)
+        assert data["total"] == 1 and data["items"][0]["id"] == resource
+        assert data["items"][0]["formats"] == ["CSV", "PARQUET", "TSV"]
+    assert not req(f"polymer/datasets?purpose=后训练&q={resource}", c)["items"]
+    req("polymer/datasets?purpose=unknown", c, status=422)
+    own = req("jobs?mine=true&limit=3", a)["items"]
+    assert len(own) == 1 and own[0]["result"]["resource_id"] == resource
+    assert req("jobs?job_id=" + own[0]["id"], b)["items"]
+    assert not req("jobs?mine=true&job_id=" + own[0]["id"], b)["items"]
+    print("Classification, formats, ID lookup, personal jobs and admin isolation OK")
     labels = {x["version"]: x["uploader"] for x in req(path + "/versions", c)["items"]}
     assert labels == {"1": A, "2": D}
     print(

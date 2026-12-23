@@ -4,7 +4,7 @@ import json, time, re, zipfile, shutil, hashlib, io
 from fastapi import HTTPException
 from sqlalchemy import text
 from apps.api import main as api
-from apps.api.modules import jobs, batches
+from apps.api.modules import jobs, batches, publication
 from apps.api.modules.common import one
 from apps.api.modules.ingest import require, obj
 from apps.api.services import storage
@@ -54,12 +54,12 @@ def pack(db, j, z):
         if m == "literature":
             paper = one(
                 db,
-                "select id,title,doi,authors,abstract,source,metadata from atlas_literature.papers where id=:d",
+                "select id,title,doi,authors,abstract,source,metadata from atlas_literature.live_papers where id=:d",
                 d=d,
             )
             put(root + "metadata.json", encode(paper))
             for f in db.execute(
-                text("select * from atlas_literature.files where paper_id=:d"),
+                text("select * from atlas_literature.live_files where paper_id=:d"),
                 dict(d=d),
             ):
                 pdf = f.media_type == "application/pdf"
@@ -76,7 +76,7 @@ def pack(db, j, z):
             with api.PolymerEngine.connect() as c:
                 row = one(
                     c,
-                    """select v.id,v.version,d.name,d.description,d.category,d.tags,v.message from versions v join datasets d on d.id=v.dataset_id where (d.id=:d or d.slug=:d) and v.version=:v""",
+                    """select v.id,v.version,d.name,d.description,d.category,d.tags,v.message from live_versions v join live_datasets d on d.id=v.dataset_id where (d.id=:d or d.slug=:d) and v.version=:v""",
                     d=d,
                     v=v,
                 )
@@ -84,7 +84,7 @@ def pack(db, j, z):
                 put(root + "metadata.json", encode(row))
                 for f in c.execute(
                     text(
-                        "select f.* from files f join version_files vf on f.id=vf.file_id where vf.version_id=:v order by f.path"
+                        "select f.* from live_files f join version_files vf on f.id=vf.file_id where vf.version_id=:v order by f.path"
                     ),
                     dict(v=row["id"]),
                 ):
@@ -97,7 +97,7 @@ def pack(db, j, z):
         else:
             ds = one(
                 db,
-                "select id as dataset_id,version,name,description,metric from atlas_bench.datasets where id=:d",
+                "select id as dataset_id,version,name,description,metric from atlas_bench.live_datasets where id=:d",
                 d=d,
             )
             require(
@@ -109,7 +109,7 @@ def pack(db, j, z):
             lines = []
             for q in db.execute(
                 text(
-                    "select * from atlas_bench.questions where dataset_id=:d order by position,question_id"
+                    "select * from atlas_bench.live_questions where dataset_id=:d order by position,question_id"
                 ),
                 dict(d=d),
             ).mappings():
@@ -135,7 +135,7 @@ def pack(db, j, z):
                 lines = []
                 for r in db.execute(
                     text(
-                        "select question_id,model_id,answer,reasoning,verdict,score,basis from atlas_bench.results where dataset_id=:d order by model_id,question_id"
+                        "select question_id,model_id,answer,reasoning,verdict,score,basis from atlas_bench.live_results where dataset_id=:d order by model_id,question_id"
                     ),
                     dict(d=d),
                 ).mappings():
@@ -174,6 +174,7 @@ def once():
                 "下载权限已变更",
                 403,
             )
+            publication.exportable(api, db, j)
             p.parent.mkdir(exist_ok=True)
             with db.begin_nested(), zipfile.ZipFile(partial, "w", allowZip64=True) as z:
                 count = pack(db, j, z)
@@ -214,8 +215,8 @@ def cleanup():
         for row in db.execute(
             text("""select * from transfer_jobs where
             (kind='export' and state in ('ready','failed') and updated_at<now()-interval '24 hours')
-            or (kind='upload' and (state in ('cancelled','rejected') or
-            (state in ('uploading','uploaded','invalid','review') and updated_at<now()-interval '7 days')))
+            or (kind='upload' and (state='cancelled' and not exists(select from dl_events where job=transfer_jobs.id and action in ('validate','submit','edit','cancel')) or
+            (state in ('uploading','uploaded','invalid') and updated_at<now()-interval '7 days')))
             limit 50 for update skip locked""")
         ).mappings():
             j = dict(row)
@@ -237,6 +238,28 @@ def cleanup():
                             )
                             continue
                 for f in j["spec"]["files"]:
+                    # A legacy staging object or another manifest may still own these bytes.
+                    args = dict(
+                        fid=f["file_id"], path="incoming/" + f["file_id"], jid=j["id"]
+                    )
+                    if db.scalar(
+                        text("""select exists(select from files where id=:fid)
+                        or exists(select from atlas_literature.files where object_key=:path)
+                        or exists(select from atlas_bench.media where file_id=:fid)
+                        or exists(select from transfer_jobs where id<>:jid and kind='upload'
+                          and spec->'files' @> jsonb_build_array(jsonb_build_object('file_id',cast(:fid as text))))"""),
+                        args,
+                    ):
+                        continue
+                    if j["module"] == "polymer":
+                        with api.PolymerEngine.connect() as c:
+                            if c.scalar(
+                                text(
+                                    "select 1 from files where storage_path=:path limit 1"
+                                ),
+                                args,
+                            ):
+                                continue
                     obj(api, f).unlink(missing_ok=True)
             jobs.save(db, j, "expired", j["state"])
         db.execute(
@@ -247,8 +270,16 @@ def cleanup():
 
 
 if __name__ == "__main__":
+    from threading import Thread
+    from apps.worker.feedback import loop, enabled
+
+    print("DataLoom worker", api.app.version, "GitHub enabled", enabled(), flush=True)
+    Thread(target=loop, args=(api.SessionLocal,), daemon=True).start()
     while True:
         try:
+            publication.reconcile(api)
+            with api.SessionLocal.begin() as db:
+                publication.once(api, db)
             cleanup()
             if not once():
                 time.sleep(2)

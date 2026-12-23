@@ -7,14 +7,14 @@ function toast(message) {
 }
 
 function renderLogin(message = "") {
-  app.innerHTML = `<div class="auth-shell"><div class="auth-card">
-    <div class="brand"><div class="brand-mark">A</div><span>Atlas Platform</span></div>
-    <p class="auth-subtitle">统一科研数据平台</p>
+  app.innerHTML = `<div class="auth-shell"><section class="auth-intro loom"><div class="intro">${weave}<div class="eyebrow">AI Training Data Platform</div><h1>DataLoom</h1><p>From Raw Data to Model Intelligence.</p></div></section><div class="auth-card">
+    <div class="brand"><img src="/static/logo.svg" width="36" alt="">DataLoom</div>
+    <p class="auth-subtitle">面向模型训练与评测的数据平台</p>
     <div class="auth-tabs"><button class="auth-tab active" data-auth-tab="login">登录</button><button class="auth-tab" data-auth-tab="register">创建账户</button></div>
-    <form id="auth-form"><div class="field"><label>用户名</label><input name="username" autocomplete="username" required></div>
-    <div class="field"><label>Passphrase</label><input name="passphrase" type="password" autocomplete="current-password" required></div>
-    <div id="email-field" class="field hidden"><label>邮箱</label><input name="email" type="email" autocomplete="email"></div>
-    <button class="primary" type="submit">登录</button><div id="auth-notice" class="notice ${message ? "" : "hidden"}">${esc(message)}</div></form>
+    <form id="auth-form"><div class="field"><label for="auth-username">用户名</label><input id="auth-username" name="username" autocomplete="username" required></div>
+    <div class="field"><label for="auth-passphrase">密码</label><input id="auth-passphrase" name="passphrase" type="password" autocomplete="current-password" required></div>
+    <div id="email-field" class="field hidden"><label for="auth-email">邮箱</label><input id="auth-email" name="email" type="email" autocomplete="email"></div>
+    <button class="primary" type="submit">登录</button><div id="auth-notice" role="alert" class="notice ${message ? "" : "hidden"}">${esc(message)}</div></form>
     <p class="hint">网页传输会申请临时 API Key。脚本使用的密钥可在登录后创建。</p>
   </div></div>`;
 
@@ -48,11 +48,7 @@ function renderLogin(message = "") {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        toast(
-          created.approved
-            ? "账户已创建，请登录"
-            : "注册成功，可登录查看审批状态",
-        );
+        toast("注册成功，请登录。三库已开放读写。");
         mode = "login";
         document.querySelector("[data-auth-tab=login]").click();
         return;
@@ -83,14 +79,17 @@ const labels = {
   overview: "总览",
   bench: "评测集",
   polymer: "数据集",
-  literature: "文献集",
+  literature: "文献库",
+  mine: "我的资源",
+  review: "内容审核",
+  users: "用户管理",
   center: "传输中心",
-  keys: "API Keys",
+  keys: "密钥管理",
   transfers: "传输记录",
+  feedback: "反馈中心",
   account: "账户设置",
 };
-const modules = ["bench", "polymer", "literature"],
-  icons = ["⌂", "◇", "⬡", "▤", "⇄", "⌁", "⇅", "◎"];
+const modules = Object.keys(resources);
 const esc = (v) =>
   String(v ?? "").replace(
     /[&<>"']/g,
@@ -124,6 +123,7 @@ let path,
   view,
   revision = 0;
 function reset(msg = "") {
+  closeShell();
   clearSensitive();
   state.user = null;
   state.token = "";
@@ -195,13 +195,12 @@ const rich = (v) => window.BenchRich.render(v ?? "—").outerHTML;
 const visibleModule = (m) =>
   state.user.modules[m] && state.user.modules[m] !== "none";
 const roleNames = {
-  none: "无权限",
+  none: "禁止访问",
   viewer: "只读",
-  contributor: "贡献者",
+  contributor: "读写",
   admin: "管理员",
 };
 const canUpload = (m) =>
-  state.user.allow_upload &&
   ["admin", "contributor"].includes(state.user.modules[m]);
 const note = `<p class="meta">点击预览、上传或下载即授权本次传输使用单一作用域的临时 API Key。操作后自动撤销，最长有效期 10 分钟。${link("transfers", "查看记录")}</p>`;
 const action = (name, endpoint, filename = "", kind = "save") =>
@@ -220,8 +219,8 @@ async function authorized(scope, job) {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           await api(
-            "/auth/api-keys/" + key.id,
-            { method: "DELETE", keepalive: true },
+            "/auth/api-keys/" + key.id + "/revoke",
+            { method: "POST", keepalive: true },
             session,
           );
           return;
@@ -241,26 +240,7 @@ async function authorized(scope, job) {
   }
 }
 function renderShell() {
-  const user = esc(state.user.username),
-    mod = parts[0];
-  app.innerHTML = `<div class="shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">A</div><span>Atlas Platform</span></div>${Object.entries(
-    labels,
-  )
-    .map(([m, l], i) =>
-      modules.includes(m) && !visibleModule(m)
-        ? ""
-        : (i === 0 || i === 4
-            ? '<div class="side-section">' +
-              (i ? "平台管理" : "科研工作台") +
-              "</div>"
-            : "") +
-          `<a href="#/${m}" aria-label="${l}" class="nav-item ${m === mod ? "active" : ""}"><b class="nav-icon">${icons[i]}</b><span>${l}</span></a>`,
-    )
-    .join(
-      "",
-    )}<div class="side-footer">Atlas Platform · 内网<br>统一科研工作台</div></aside><section class="main"><header class="topbar"><button id="menu" aria-label="打开导航">☰</button><span class="crumb">Atlas　 /　${labels[mod] || "页面不存在"}</span><div class="user-chip"><div class="avatar">${user[0]}</div><strong>${user}</strong><button class="logout" id="logout">退出</button></div></header><main id="view" class="content"><div class="loading">正在加载…</div></main></section></div>`;
-  view = $("#view");
-  $("#menu").onclick = () => $(".sidebar").classList.toggle("open");
+  mountShell();
   $("#logout").onclick = async () => {
     clearSensitive();
     try {
@@ -275,6 +255,7 @@ function renderShell() {
 async function renderPage() {
   clearSensitive();
   if (!state.user) return;
+  closeShell();
   let id = ++revision;
   const [where, qs] = location.hash.replace(/^#\/?/, "").split("?");
   path = where || "overview";
@@ -285,7 +266,7 @@ async function renderPage() {
     if (modules.includes(parts[0]) && !visibleModule(parts[0])) {
       view.innerHTML = panel(
         "暂无访问权限",
-        "请在账户设置中查看审批和授权状态。" + link("account", "查看账户"),
+        "请在账户设置中查看授权状态。" + link("account", "查看账户"),
       );
       return;
     }
@@ -296,7 +277,11 @@ async function renderPage() {
       literature,
       keys,
       account,
+      mine: publicationPage,
+      review: publicationPage,
+      users: usersPage,
       transfers,
+      feedback: () => feedbackPage(),
       center: () => center(),
     }[parts[0]];
     if (typeof fn !== "function") throw Error("页面不存在");
@@ -304,6 +289,8 @@ async function renderPage() {
     if (id === revision) {
       view.innerHTML = data;
       window.scrollTo(0, 0);
+      if (path === "overview") loadDashboard();
+      if (parts[0] === "feedback") feedbackRead();
     }
   } catch (err) {
     if (id === revision)
@@ -322,57 +309,7 @@ async function loadApp() {
   }
 }
 async function overview() {
-  if (!state.user.approved)
-    return (
-      title("科研工作台", "已成功登录") +
-      panel(
-        "等待管理员批准",
-        `<p>你的注册申请已提交。批准前无法查看科研数据或签发 API Key。</p><button class="primary" id="refresh-access">刷新审批状态</button>　${link("account", "查看账户")}`,
-      )
-    );
-  const cards = await Promise.all(
-    modules.map(async (m, i) => {
-      if (!visibleModule(m)) return "";
-      let summary,
-        detail = false;
-      try {
-        summary = await api("/modules/" + m + "/summary");
-        let resource = "/" + m + (i === 2 ? "/papers" : "/datasets");
-        let first = (await api(resource + "?limit=1")).items[0];
-        if (first) {
-          await api(resource + "/" + e(first.id));
-          detail = true;
-        }
-      } catch {}
-      return `<article class="module-card"><div class="module-head"><h3>${["Bench", "Polymer", "Literature"][i]} Atlas · ${roleNames[state.user.modules[m]]}</h3><span class="pill">${detail ? "详情可用" : summary ? "仅汇总可用" : "不可用"}</span></div><div class="stat-value">${summary ? num(summary.datasets ?? summary.papers ?? 0) : "—"} <small>${["个评测集", "个数据集", "篇论文"][i]}</small></div><p>${["查看评分矩阵、核对模型答案和评审依据", "检索聚合物、预览表格与核对版本", "查找论文、对照阅读原文和解析"][i]}</p>${link(m, "打开" + labels[m] + " →", "module-link")}</article>`;
-    }),
-  );
-  return (
-    title(
-      "科研工作台",
-      "各模块独立授权。详情状态根据首条记录实时检查，文件可用性在打开时核验。",
-    ) +
-    '<div class="cards">' +
-    (cards.join("") || empty("暂无获准访问的科研模块")) +
-    "</div>" +
-    panel(
-      "常用操作",
-      tabs(
-        [
-          ["bench/submissions", "我的评测提交"],
-          ["polymer/uploads", "上传批次"],
-          ["center", "传输中心"],
-          ["transfers", "传输记录"],
-          ["keys", "管理 API Key"],
-          ["account", "账户与权限"],
-        ].filter(
-          ([to]) =>
-            !modules.includes(to.split("/")[0]) ||
-            visibleModule(to.split("/")[0]),
-        ),
-      ),
-    )
-  );
+  return dashboard();
 }
 
 async function bench() {
@@ -631,7 +568,7 @@ async function bench() {
     .join("");
   const form = canUpload("bench")
     ? `<form id="evaluation" data-dataset="${esc(d)}" data-question="${esc(qid)}"><input name="model_id" placeholder="模型标识" required><input name="verdict" placeholder="判定"><input name="score" placeholder="得分"><textarea name="answer" placeholder="模型答案" required></textarea><textarea name="basis" placeholder="判定依据"></textarea><input name="idempotency_key" value="${Date.now()}-${Math.random().toString(36).slice(2)}" aria-label="幂等键" required><button class="primary">提交评测结果</button></form>`
-    : "提交需贡献者权限及 bench:upload。";
+    : "提交需读写权限及 bench:upload。";
   return (
     menu +
     title(ds.name + " · " + r.question_id, r.category, nav) +
@@ -731,7 +668,8 @@ async function polymer() {
       menu +
       filters(
         "搜索数据集、关键词",
-        select("category", "全部领域", data.categories) +
+        select("purpose", "用途与形态", purposes) +
+          select("category", "全部领域", data.categories) +
           select("tag", "研究标签", data.tags) +
           select(
             "status",
@@ -836,7 +774,7 @@ async function polymer() {
       panel(
         "上传增量批次",
         canStage
-          ? `<p>基于版本 ${esc(version)} 追加新路径。文件先暂存，通过校验后由模块管理员确认发布。</p><p class="meta">支持 CSV、TSV、Parquet、JSON、JSONL、XYZ、EXTXYZ、TXT 和 Markdown。每次网页提交最多 100 个文件，单文件上传仍受存储和连接限制。</p>
+          ? `<p>基于版本 ${esc(version)} 追加新路径。文件先暂存，校验后到我的资源申请发布。</p><p class="meta">支持 CSV、TSV、Parquet、JSON、JSONL、XYZ、EXTXYZ、TXT 和 Markdown。每次网页提交最多 100 个文件，单文件上传仍受存储和连接限制。</p>
         <form id="upload" class="batch-form">
         <input type="hidden" name="dataset_id" value="${esc(ds.id)}"><input type="hidden" name="base_version" value="${esc(version)}">
         <div class="chips"><label>选择多个文件<input type="file" multiple name="files"></label>
@@ -850,7 +788,7 @@ async function polymer() {
         <button class="primary" disabled>上传并校验</button> <output aria-live="polite"></output></form>${note}`
           : version !== ds.version
             ? link(here({ version: ds.version }), "切换到最新版后上传")
-            : "需要上传许可、贡献者或管理员角色及 polymer:upload。",
+            : "需要读写或管理员角色及 polymer:upload。",
       ) +
       panel(
         "批次记录",
@@ -876,9 +814,7 @@ async function polymer() {
                       )
                     : x.base_version !== ds.version
                       ? "基础版本已过期"
-                      : state.user.modules.polymer === "admin" && canStage
-                        ? `<form class="publish" data-id="${x.id}"><label><input type="checkbox" required>已核对清单，确认发布给所有有权查看数据集的用户</label> <button>发布新版本</button></form>`
-                        : "校验通过 · 待发布",
+                      : link("mine", "查看草稿"),
                 ]),
               ) + pager(batches)
             : empty("尚无增量批次")),
@@ -1247,6 +1183,8 @@ async function keyAction(btn) {
       .querySelectorAll("[name=scope]")
       .forEach((x) => (x.checked = scopes.includes(x.value)));
     form.elements.expires_in_days.focus();
+    form.dataset.replace = id;
+    form.elements.expires_in_days.value = "30";
     $("#renew-note").hidden = false;
     return;
   }
@@ -1260,7 +1198,21 @@ async function keyAction(btn) {
     if (!btn.isConnected || current !== revealRevision || document.hidden)
       return;
     if (op === "copy") {
-      await navigator.clipboard.writeText(result.api_key);
+      try {
+        await navigator.clipboard.writeText(result.api_key);
+      } catch {
+        const box = btn.closest("tr").querySelector("[data-secret]");
+        box.textContent = result.api_key;
+        const r = document.createRange();
+        r.selectNodeContents(box);
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+        const view = btn.closest("tr").querySelector("[data-key-action=view]");
+        view.dataset.keyAction = "hide";
+        view.textContent = "隐藏";
+        toast("自动复制受限，已选中密钥，请手动复制");
+        return;
+      }
       toast("密钥已复制");
     } else {
       btn.closest("tr").querySelector("[data-secret]").textContent =
@@ -1279,11 +1231,7 @@ async function keyAction(btn) {
   }
 }
 async function keys() {
-  const secure =
-    window.isSecureContext &&
-    (location.protocol === "https:" || location.hostname === "127.0.0.1");
-  const lock = secure ? "" : "disabled";
-
+  const lock = "";
   const all = await api("/auth/api-keys");
   const scopes = modules
     .filter(visibleModule)
@@ -1300,13 +1248,10 @@ async function keys() {
       "API Keys",
       "个人密钥可随时查看或撤销。网页临时密钥自动到期，不在此列出。",
     ) +
-    (secure
-      ? ""
-      : '<p class="notice" role="status">当前为 HTTP 连接。请从可信 HTTPS 入口重新登录后创建、换发、查看或复制个人密钥。网页传输仍可使用。</p>') +
     (scopes
       ? panel(
           "创建密钥",
-          `<form id="keyform"><div class="chips">单平台只读 · 7 天 ${modules
+          `<form id="keyform"><div class="chips">单库只读 · 30 天 ${modules
             .filter(visibleModule)
             .map(
               (m) =>
@@ -1314,7 +1259,7 @@ async function keys() {
             )
             .join(
               "",
-            )}</div>${scopes}<div class="chips"><label>有效天数 <input name="expires_in_days" type="number" min="1" max="3650" value="7" required></label><button class="primary" ${lock}>创建 Key</button></div><p id="renew-note" hidden>核对权限和期限后创建新 Key。请先更新脚本，再自行撤销旧密钥。</p></form>`,
+            )}</div>${scopes}<div class="chips"><label>有效天数 <input name="expires_in_days" type="number" min="1" max="3650" value="30" required></label><button class="primary" ${lock}>创建 Key</button></div><p id="renew-note" hidden>核对权限和期限后创建新 Key。新密钥生成后旧密钥将立即撤销。取消换发请刷新。</p></form>`,
         )
       : empty("获得模块访问权限后可以创建密钥")) +
     filters("按作用域搜索") +
@@ -1342,7 +1287,7 @@ async function keys() {
           status,
           status !== "有效"
             ? "—"
-            : `<div class="key-actions">${k.recoverable ? actionBtn("view", "查看") + actionBtn("copy", "复制") : actionBtn("renew", "换发")}<button class="danger" data-revoke="${esc(k.id)}">撤销</button></div>`,
+            : `<div class="key-actions">${k.recoverable ? actionBtn("view", "查看") + actionBtn("copy", "复制") : ""}${actionBtn("renew", "换发")}<button class="danger" data-revoke="${esc(k.id)}">撤销</button></div>`,
         ];
       }),
       "key-list",
@@ -1359,7 +1304,7 @@ async function account() {
       '<button class="secondary" id="refresh-access">刷新权限</button>',
     ) +
     panel(
-      u.approved ? "已批准访问" : "等待管理员批准",
+      "当前权限",
       table(
         ["模块", "角色", "可用操作"],
         modules.map((m) => [
@@ -1375,35 +1320,10 @@ async function account() {
     );
   if (u.role !== "admin" && !Object.values(u.modules).includes("admin"))
     return info;
-  const data = await api("/admin/users?" + params());
   return (
     info +
-    panel(
-      "用户与注册申请",
-      '<p class="meta">批准后按模块角色开放数据。上传还需开启上传权限，并持有相应模块的贡献者或管理员角色。</p>' +
-        filters("用户名") +
-        table(
-          ["用户", "访问审批", "模块授权"],
-          data.items.map((x) => [
-            esc(x.username),
-            (!x.active ? "已停用" : x.approved ? "已批准" : "待批准") +
-              (u.role === "admin" && x.editable
-                ? `<form class="access" data-url="/admin/users/${x.id}/access">
-        <label><input type="checkbox" name="approved" ${x.approved ? "checked" : ""}>批准访问</label>
-        <label><input type="checkbox" name="allow_upload" ${x.allow_upload ? "checked" : ""}>允许上传数据</label>
-        <button>保存审批</button></form>`
-                : ""),
-            Object.entries(x.modules)
-              .map(([m, r]) =>
-                !x.editable
-                  ? esc(labels[m] + " · " + roleNames[r])
-                  : `<form class="role" data-url="/admin/users/${x.id}/modules/${m}"><label>${labels[m]} <select name="role">${opts(Object.entries(roleNames), r)}</select></label> <button>保存</button></form>`,
-              )
-              .join("<br>"),
-          ]),
-        ) +
-        pager(data),
-    )
+    link("users", "用户管理", "primary") +
+    link("review", "内容审核", "secondary")
   );
 }
 async function transfers(upload = false) {
@@ -1481,7 +1401,13 @@ app.addEventListener("change", (ev) => {
 });
 app.addEventListener("submit", async (ev) => {
   const form = ev.target;
-  if (form.id === "auth-form" || form.dataset.desk) return;
+  if (
+    form.dataset.fb ||
+    form.id === "finder" ||
+    form.id === "auth-form" ||
+    form.dataset.desk
+  )
+    return;
   ev.preventDefault();
   const fd = new FormData(form),
     data = Object.fromEntries(fd),
@@ -1496,11 +1422,11 @@ app.addEventListener("submit", async (ev) => {
   btn.disabled = true;
   try {
     if (form.id === "keyform") {
-      if (!window.isSecureContext) throw Error("请从可信 HTTPS 入口重新登录");
       if (!fd.getAll("scope").length) throw Error("请至少选择一项权限");
       await api(
         "/auth/api-keys",
         json({
+          replace_id: form.dataset.replace,
           expires_in_days: +data.expires_in_days,
           scopes: fd.getAll("scope"),
         }),
@@ -1508,25 +1434,6 @@ app.addEventListener("submit", async (ev) => {
       if (!form.isConnected) return;
       toast("个人密钥已创建");
       navigate("keys");
-    }
-    if (form.classList.contains("access")) {
-      await api(
-        form.dataset.url,
-        json(
-          {
-            approved: fd.has("approved"),
-            allow_upload: fd.has("allow_upload"),
-          },
-          "PUT",
-        ),
-      );
-      toast("访问审批已保存");
-      await renderPage();
-    }
-    if (form.classList.contains("role")) {
-      await api(form.dataset.url, json(data, "PUT"));
-      toast("角色已保存");
-      await renderPage();
     }
     if (form.id === "upload") {
       const chosen = selectedFiles(form),
@@ -1575,25 +1482,9 @@ app.addEventListener("submit", async (ev) => {
           key,
         );
       });
-      toast("批次已校验，尚未发布");
-      if (form.isConnected) navigate(here({ offset: 0 }));
-    }
-    if (form.classList.contains("publish")) {
-      const result = await authorized("polymer:upload", (key) =>
-        api(
-          "/polymer/batches/" + form.dataset.id + "/publish",
-          { method: "POST" },
-          key,
-        ),
-      );
-      toast("已发布版本 " + result.version);
-      if (form.isConnected)
-        navigate(
-          here(
-            { version: result.version, offset: 0 },
-            path.replace(/upload$/, "diff"),
-          ),
-        );
+      toast("已保存为草稿");
+      navigate("mine");
+      return;
     }
     if (form.id === "evaluation") {
       const x = await authorized("bench:upload", (key) =>
@@ -1622,7 +1513,6 @@ app.addEventListener("submit", async (ev) => {
 });
 app.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button");
-  if (ev.target.closest(".nav-item")) $(".sidebar")?.classList.remove("open");
   if (!btn) return;
   if (btn.id === "refresh-access") return loadApp();
   if (btn.dataset.readonly) {
@@ -1630,9 +1520,12 @@ app.addEventListener("click", async (ev) => {
     form
       .querySelectorAll("[name=scope]")
       .forEach(
-        (el) => (el.checked = el.value === btn.dataset.readonly + ":read"),
+        (el) =>
+          (el.checked = [":read", ":download"].some(
+            (s) => el.value === btn.dataset.readonly + s,
+          )),
       );
-    form.elements.expires_in_days.value = "7";
+    form.elements.expires_in_days.value = "30";
     form.elements.expires_in_days.focus();
     return;
   }
@@ -1647,7 +1540,7 @@ app.addEventListener("click", async (ev) => {
     if (revoke) {
       maskKeys();
       if (!confirm("确认撤销这把密钥？使用它的脚本将停止工作。")) return;
-      await api("/auth/api-keys/" + revoke, { method: "DELETE" });
+      await api("/auth/api-keys/" + revoke + "/revoke", { method: "POST" });
       return await renderPage();
     }
     const scope = endpoint.startsWith("/files/")

@@ -24,12 +24,12 @@ case "$1" in
   job=$(api -H "Idempotency-Key: curl-$jid" -H 'Content-Type: application/json' -d "$spec" "$base/uploads")
   url="$base/uploads/$(printf '%s' "$job"|jq -r .id)"
   state=$(printf '%s' "$job"|jq -r .state)
-  if [[ "$state" == published || "$state" == review ]];then printf '%s\n' "$job"|jq '{id,state,result}';exit;fi
+  if [[ "$state" == published || "$state" == review || "$state" == draft || "$state" == rejected ]];then printf '%s\n' "$job"|jq '{id,state,revision,result}';exit;fi
   while IFS=$'\t' read -r fileid f h;do
    api -X PATCH -H 'Content-Type: application/octet-stream' -H 'Upload-Offset: 0' -H "X-Chunk-SHA256: $h" --data-binary "@$f" "$url/files/$fileid" >/dev/null
   done < <(printf '%s' "$job"|jq -r '.spec.files[]|select(.received==0)|[.file_id,.path,.sha256]|@tsv')
-  api -X POST "$url/validate"|jq -e '{id,state,result}';;
- publish) api -X POST "$base/uploads/$2/publish"|jq -e '{id,state,result}';;
+  api -X POST "$url/validate"|jq -e '{id,state,revision,result}';;
+ submit|withdraw|publish) api -X POST "$base/uploads/$2/$1?revision=$3"|jq -e '{id,state,revision,result}';;
  export)
   test ! -e "$3" && test ! -L "$3" || exit 3
   jid=$(api -H 'Content-Type: application/json' --data-binary "@$2" "$base/exports"|jq -er .id)
@@ -47,5 +47,5 @@ case "$1" in
    sleep 2
   done
   exit 5;;
- *) echo "upload MANIFEST INDEX | publish JOB | export SPEC DEST";exit 2;;
+ *) echo "upload MANIFEST INDEX | submit|withdraw|publish JOB REVISION | export SPEC DEST";exit 2;;
 esac

@@ -1,0 +1,19 @@
+# Optional override. Keep both switches at 0 until the installation is verified.
+services:
+  atlas-app:
+    environment:
+      FEEDBACK_GITHUB: ${FEEDBACK_GITHUB:-0}
+  atlas-worker:
+    environment:
+      FEEDBACK_GITHUB: ${FEEDBACK_GITHUB:-0}
+      GITHUB_REPOSITORY: zleung9/DataLoom
+      GITHUB_APP_ID: ${GITHUB_APP_ID:?set App ID}
+      GITHUB_INSTALLATION_ID: ${GITHUB_INSTALLATION_ID:?set installation ID}
+      GITHUB_APP_KEY: /run/dataloom-github/app.pem
+    volumes:
+      - type: bind
+        source: ${GITHUB_APP_PEM:?set absolute PEM path}
+        target: /run/dataloom-github/app.pem
+        read_only: true
+        bind:
+          create_host_path: false

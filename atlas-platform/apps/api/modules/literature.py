@@ -3,7 +3,7 @@ from .common import one, page, pattern
 
 FIELDS = """id,doi,title,authors,source,metadata->>'venue' as venue,metadata->>'year' as year,
  metadata->>'category' as category,metadata->>'has_md'='true' as has_md"""
-TABLE = "atlas_literature.papers"
+TABLE = "atlas_literature.live_papers"
 
 
 class LiteratureService:
@@ -36,7 +36,7 @@ class LiteratureService:
                 sql += f" and {col} ilike :{name}"
                 params[name] = pattern(val)
         if q.isdigit() and self.db.scalar(
-            text("select 1 from atlas_literature.papers where id=:id"), dict(id=q)
+            text("select 1 from atlas_literature.live_papers where id=:id"), dict(id=q)
         ):
             sql += " and id=:id"
             params["id"] = q
@@ -84,7 +84,7 @@ class LiteratureService:
             self.db,
             """select id,paper_id,media_type,nullif(size,0) as size,sha256,
           coalesce(filename, case when media_type='application/pdf' then 'paper.pdf' else 'article.md' end) as name
-          from atlas_literature.files where paper_id=:id and media_type ilike :q""",
+          from atlas_literature.live_files where paper_id=:id and media_type ilike :q""",
             "id desc",
             dict(id=paper_id, q=pattern(q)),
             limit,
@@ -95,7 +95,7 @@ class LiteratureService:
         row = one(
             self.db,
             # Imported literature uses 0 until the first verified read.
-            "select *,nullif(size,0) as known_size from atlas_literature.files where id=:f and paper_id=:p",
+            "select *,nullif(size,0) as known_size from atlas_literature.live_files where id=:f and paper_id=:p",
             p=paper_id,
             f=file_id,
         )

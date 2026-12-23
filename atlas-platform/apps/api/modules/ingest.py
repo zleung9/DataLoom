@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import text
 from . import batches
+from .polymer import PURPOSES
 from ..services import storage
 
 
@@ -73,11 +74,30 @@ def literature(api, db, j, write):
     m = s["metadata"]
     files = s["files"]
     require(len(files) <= 100, "每篇不超过 100 个文件")
-    attach = bool(s["target"])
+    revise = bool(s["target"] and s.get("edition"))
+    attach = bool(s["target"]) and not revise
     require(not (attach and m), "补充附件不修改原题录，请移除 metadata")
     pid = s["target"] or j["id"]
     if write:
         lock(db, "paper-release")
+    if revise:
+        require(
+            db.scalar(
+                text(
+                    "select 1 from transfer_jobs where id=:p and owner_id=:u and module='literature' and state='published'"
+                ),
+                dict(p=pid, u=j["owner_id"]),
+            ),
+            "仅作者可更新文献",
+            403,
+        )
+        latest = db.scalar(
+            text(
+                "select id from transfer_jobs where module='literature' and result->>'resource_id'=:p and state='published' and kind='upload' order by updated_at desc limit 1"
+            ),
+            dict(p=pid),
+        )
+        require(latest == s["base_version"], "基础版本已变化，请刷新", 409)
     old = {}
     if attach:
         paper = db.execute(
@@ -92,7 +112,7 @@ def literature(api, db, j, write):
             ): x.media_type
             for x in db.execute(
                 text(
-                    "select filename,media_type from atlas_literature.files where paper_id=:p"
+                    "select filename,media_type from atlas_literature.live_files where paper_id=:p"
                 ),
                 dict(p=pid),
             )
@@ -151,8 +171,12 @@ def literature(api, db, j, write):
             ),
             dict(d=doi),
         )
-        require(not same, "PDF 重复，已有文献 " + str(same) + "，可补充附件", 409)
-        require(not conflict, "DOI 冲突，已有文献 " + str(conflict), 409)
+        require(not same or (revise and same == pid), "PDF 重复，请检查原始文献", 409)
+        require(
+            not conflict or (revise and conflict == pid),
+            "DOI 冲突，请检查原始文献",
+            409,
+        )
         args = dict(
             p=pid,
             d=doi or None,
@@ -163,6 +187,7 @@ def literature(api, db, j, write):
             meta=json.dumps(
                 dict(
                     year=year,
+                    tags=strings(m, "tags"),
                     category=field(m, "category"),
                     venue=field(m, "venue"),
                     has_md=bool(md),
@@ -173,10 +198,19 @@ def literature(api, db, j, write):
         if write:
             db.execute(
                 text(
-                    "insert into atlas_literature.papers(id,doi,title,authors,source,abstract,metadata) values(:p,:d,:t,cast(:a as jsonb),:src,:abstract,cast(:meta as jsonb))"
+                    "update atlas_literature.papers set doi=:d,title=:t,authors=cast(:a as jsonb),source=:src,abstract=:abstract,metadata=cast(:meta as jsonb),updated_at=now() where id=:p"
+                    if revise
+                    else "insert into atlas_literature.papers(id,doi,title,authors,source,abstract,metadata) values(:p,:d,:t,cast(:a as jsonb),:src,:abstract,cast(:meta as jsonb))"
                 ),
                 args,
             )
+            if revise:
+                db.execute(
+                    text(
+                        "insert into dl_prior_files select id,:job from atlas_literature.live_files where paper_id=:p"
+                    ),
+                    dict(job=j["id"], p=pid),
+                )
     elif write:
         db.execute(
             text(
@@ -248,13 +282,35 @@ def polymer(api, db, j, write):
                 )
         if write or s["target"]:
             batches.check_target(c, d, v, [f["path"] for f in files])
+        # Apply an explicit selection only as part of a reviewed version.
+        # Legacy clients omitting it keep every existing tag.
+        if s["target"] and "purposes" in m:
+            selected = strings(m, "purposes")
+            require(set(selected).issubset(PURPOSES), "未知数据分类")
+            if write:
+                tags = c.scalar(
+                    text("select tags from datasets where id=:d"), dict(d=d)
+                )
+                updated = [t for t in tags if t not in PURPOSES] + list(
+                    dict.fromkeys(selected)
+                )
+                c.execute(
+                    text("update datasets set tags=cast(:tags as json) where id=:d"),
+                    dict(d=d, tags=json.dumps(updated)),
+                )
         message = field(m, "message", n=2000)
         if write:
             c.execute(
                 text("""insert into portal_batches(id,dataset_id,base_version,owner_id,subset,kind,manifest)
-                values(:id,:d,:v,:owner,'default','auto',cast(:files as jsonb))"""),
+                values(:id,:d,:v,:owner,:subset,:kind,cast(:files as jsonb))"""),
                 dict(
-                    id=j["id"], d=d, v=v, owner=j["owner_id"], files=json.dumps(files)
+                    id=j["id"],
+                    d=d,
+                    v=v,
+                    owner=j["owner_id"],
+                    files=json.dumps(files),
+                    subset=s.get("subset", "default"),
+                    kind=s.get("kind", "auto"),
                 ),
             )
             version = batches.release(
@@ -264,11 +320,25 @@ def polymer(api, db, j, write):
                     dataset_id=d,
                     base_version=v,
                     manifest=files,
-                    subset="default",
-                    kind="auto",
+                    subset=s.get("subset", "default"),
+                    kind=s.get("kind", "auto"),
                 ),
                 j["actor"],
                 stamp,
+            )
+            from .publication import receipt
+
+            receipt(
+                c,
+                j,
+                "publish",
+                j["actor"],
+                "",
+                dict(
+                    resource_id=d,
+                    version=version,
+                    url="#/polymer/datasets/" + d + "?version=" + version,
+                ),
             )
             if message:
                 c.execute(

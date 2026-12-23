@@ -41,7 +41,9 @@ def clean_path(value):
 
 
 def check_target(conn, dataset, version, paths):
-    row = one(conn, "select version from datasets where id=:d for update", d=dataset)
+    row = one(
+        conn, "select version from live_datasets where id=:d for update", d=dataset
+    )
     if row["version"] != version:
         raise HTTPException(409, "基础版本已变更，请根据最新版重新校验")
     if len(paths) != len(set(paths)):
@@ -197,6 +199,9 @@ def attach(r, api):
         admin = "admin" in api.module_scopes(db, user, "polymer") and not api.bearer(
             auth
         ).startswith("ak_")
+        from .publication import available
+
+        available(api, db, "polymer", dataset_id)
         sql = """select id,base_version,subset,kind,manifest,created_at,published_version,published_at
             from portal_batches where dataset_id=:d"""
         if not admin:
@@ -225,50 +230,26 @@ def attach(r, api):
                 check_target(
                     c, body.dataset_id, body.base_version, [x["path"] for x in manifest]
                 )
-                c.execute(
-                    text("""insert into portal_batches(id,dataset_id,base_version,owner_id,subset,kind,manifest)
-                    values(:id,:d,:v,:u,:s,:k,cast(:m as jsonb))"""),
-                    dict(
-                        id=bid,
-                        d=body.dataset_id,
-                        v=body.base_version,
-                        u=event.user_id,
-                        s=body.subset,
-                        k=body.kind,
-                        m=json.dumps(manifest),
-                    ),
-                )
+            for f in manifest:
+                f.update(received=f["size"], verified=True)
+            spec = dict(
+                module="polymer",
+                target=body.dataset_id,
+                base_version=body.base_version,
+                metadata={},
+                files=manifest,
+                subset=body.subset,
+                kind=body.kind,
+            )
+            db.execute(
+                text(
+                    """insert into transfer_jobs(id,module,owner_id,kind,state,spec,idem,fingerprint) values(:b,'polymer',:u,'upload','draft',cast(:s as jsonb),:b,:b)"""
+                ),
+                dict(b=bid, u=event.user_id, s=json.dumps(spec)),
+            )
             event.external_id = bid
-            return dict(id=bid, status="validated")
+            return dict(id=bid, status="draft", revision=1)
 
     @r.post("/polymer/batches/{bid}/publish")
-    def publish(bid: str, request: Request, db=Db):
-        with transfer(
-            api, db, request, "polymer", "upload", "publish", bid, bid
-        ) as event:
-            user = db.get(api.User, event.user_id)
-            if "admin" not in api.module_scopes(db, user, "polymer"):
-                raise HTTPException(403, "只有模块管理员可以发布")
-            with engine().begin() as c:
-                b = one(
-                    c, "select * from portal_batches where id=:id for update", id=bid
-                )
-                event.resource_id = b["dataset_id"]
-                if b["published_version"]:
-                    event.version = b["published_version"]
-                    return dict(version=event.version)
-                manifest = verify(
-                    api,
-                    db,
-                    b["owner_id"],
-                    b["dataset_id"],
-                    [Entry(**item) for item in b["manifest"]],
-                    b["kind"],
-                )
-                if manifest != b["manifest"]:
-                    raise HTTPException(409, "批次校验值发生变化")
-                check_target(
-                    c, b["dataset_id"], b["base_version"], [x["path"] for x in manifest]
-                )
-                event.version = release(c, b, user.id, api.utcnow().isoformat())
-                return dict(version=event.version)
+    def publish(bid: str):
+        raise HTTPException(409, "请在我的资源申请发布，由内容审核确认版本")

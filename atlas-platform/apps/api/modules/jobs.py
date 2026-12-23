@@ -26,6 +26,9 @@ class Part(Strict):
 
 class Spec(Strict):
     module: Literal["bench", "literature", "polymer"]
+    replaces: str = Field(default="", pattern="^[a-f0-9]{0,32}$")
+    prior_revision: int = 0
+    edition: bool = False
     target: str = Field(default="", max_length=128, pattern=r"^[\w-]*$")
     base_version: str = Field(default="", max_length=60)
     metadata: dict = Field(default_factory=dict)
@@ -113,6 +116,10 @@ def create(api, db, request, body, kind):
     jid = uuid.uuid4().hex
     with transfer(api, db, request, m, op, "job-" + kind, jid, jid) as event:
         spec = body.model_dump()
+        if kind == "upload":
+            for k in ("edition", "replaces", "prior_revision"):
+                if not spec[k]:
+                    spec.pop(k)
         try:
             raw = json.dumps(spec, sort_keys=True, allow_nan=False).encode()
         except ValueError:
@@ -142,12 +149,33 @@ def create(api, db, request, body, kind):
             return public(j)
         count = db.scalar(
             text(
-                "select count(*) from transfer_jobs where owner_id=:u and state not in ('published','cancelled','expired','rejected')"
+                "select count(*) from transfer_jobs where owner_id=:u and state in ('uploading','uploaded','invalid','queued','ready')"
             ),
             dict(u=uid),
         )
         require(count < 100, "未清理任务已达上限", 429)
         if kind == "upload":
+            if body.replaces:
+                previous = fetch(db, body.replaces)
+                require(
+                    previous
+                    and previous["owner_id"] == uid
+                    and previous["module"] == m
+                    and previous["state"] in ("draft", "rejected")
+                    and previous["revision"] == body.prior_revision,
+                    "草稿已变更或无权替换",
+                    409,
+                )
+                for field in (
+                    "target",
+                    "base_version",
+                    "metadata",
+                    "kind",
+                    "subset",
+                    "edition",
+                ):
+                    if field in previous["spec"]:
+                        spec[field] = previous["spec"][field]
             state = "uploading"
             paths = set()
             for f in spec["files"]:
@@ -174,6 +202,10 @@ def create(api, db, request, body, kind):
             event.resource_id = body.target or jid
             event.version = body.base_version
         else:
+            from .publication import available
+
+            for x in body.resources:
+                available(api, db, m, x.id)
             state = "queued"
             require(
                 len({(x.id, x.version) for x in body.resources}) == len(body.resources),
@@ -248,6 +280,9 @@ def store_chunk(api, db, event, jid, fid, offset, data, digest):
 
 
 def attach(r, api):
+    from . import publication
+
+    publication.attach(r, api)
     Db = Depends(api.db_session)
 
     @r.post("/uploads", status_code=201)
@@ -259,21 +294,38 @@ def attach(r, api):
         return create(api, db, request, body, "export")
 
     @r.get("/jobs")
-    def jobs(request: Request, offset: int = 0, db=Db):
+    def jobs(
+        request: Request,
+        offset: int = 0,
+        mine: bool = False,
+        job_id: str = "",
+        limit: int = 20,
+        db=Db,
+    ):
         u = api.authenticate_session(db, request.headers.get("Authorization"))
         allowed = [m for m in api.MODULES if api.module_scopes(db, u, m)]
-        admins = [m for m in allowed if admin(api, db, u.id, m)]
+        limit = max(1, min(20, limit))
+        admins = [] if mine else [m for m in allowed if admin(api, db, u.id, m)]
         rows = (
             db.execute(
                 text("""select * from transfer_jobs where module=any(:allowed) and
-          (owner_id=:u or (kind='upload' and module=any(:admins) and state in ('review','publishing','failed','published')))
-          order by updated_at desc,id limit 21 offset :off"""),
-                dict(allowed=allowed, u=u.id, admins=admins, off=max(0, offset)),
+          (:job='' or id=:job) and (owner_id=:u or (not :mine and kind='upload' and module=any(:admins) and state in ('review','publishing','failed','published')))
+          order by case when :mine and state in ('uploading','uploaded','publishing','queued')
+              then 0 else 1 end, updated_at desc,id limit :take offset :off"""),
+                dict(
+                    allowed=allowed,
+                    u=u.id,
+                    admins=admins,
+                    mine=mine,
+                    job=job_id,
+                    take=limit + 1,
+                    off=max(0, offset),
+                ),
             )
             .mappings()
             .all()
         )
-        return dict(items=[public(j) for j in rows[:20]], more=len(rows) > 20)
+        return dict(items=[public(j) for j in rows[:limit]], more=len(rows) > limit)
 
     def status(request, db, jid, kind):
         j = fetch(db, jid)
@@ -284,6 +336,8 @@ def attach(r, api):
             user, key = api.authenticate_api_key(db, auth)
             op = "upload" if kind == "upload" else "download"
             api.require_scope(key, m, op)
+            if user.id != j["owner_id"]:
+                api.require_scope(key, m, "admin")
             require(op in api.module_scopes(db, user, m), "当前模块无权访问", 403)
         else:
             user = api.authorize_module_read(db, auth, m)
@@ -346,13 +400,18 @@ def attach(r, api):
 
     @r.get("/uploads/{jid}/files/{fid}")
     def review_file(jid: str, fid: str, request: Request, db=Db):
-        """Only a module administrator may retrieve a submitted file for review."""
+        """Author or authorized reviewer, with a download key."""
         m = module_of(db, jid, "upload")
         with transfer(api, db, request, m, "download", "job-review", fid, jid) as event:
             event.chunk_file = fid
             j = fetch(db, jid)
-            access(api, db, j, event, True)
-            require(j["state"] == "review", "只可核对已通过校验的待审文件", 409)
+            access(api, db, j, event, event.user_id != j["owner_id"])
+            require(
+                j["state"]
+                in ("draft", "review", "published", "rejected", "hidden", "failed"),
+                "文件尚未校验",
+                409,
+            )
             item = next((f for f in j["spec"]["files"] if f["file_id"] == fid), None)
             require(item, "任务中没有此文件", 404)
             return deliver(
@@ -368,8 +427,19 @@ def attach(r, api):
     @r.post("/uploads/{jid}/{action}")
     def change(
         jid: str,
-        action: Literal["validate", "publish", "reject", "cancel"],
+        action: Literal[
+            "validate",
+            "submit",
+            "withdraw",
+            "publish",
+            "reject",
+            "cancel",
+            "restore",
+            "hide",
+        ],
         request: Request,
+        revision: int | None = None,
+        body: dict | None = None,
         db=Db,
     ):
         m = module_of(db, jid, "upload")
@@ -377,95 +447,31 @@ def attach(r, api):
             api, db, request, m, "upload", "job-" + action, jid, jid
         ) as event:
             j = fetch(db, jid, True)
-            access(api, db, j, event, action in ("publish", "reject"))
-            state = j["state"]
-            if action == "publish" and state == "published":
-                return public(j)
-            if (
-                m == "polymer"
-                and state in ("failed", "publishing")
-                and action in ("publish", "reject")
+            review = action in ("publish", "reject", "hide", "restore")
+            access(api, db, j, event, review)
+            if review:
+                api.require_scope(db.get(api.ApiKey, event.api_key_id), m, "admin")
+            if revision is None and (
+                action == "validate"
+                or (
+                    action == "cancel"
+                    and j["state"] in ("uploaded", "uploading", "invalid")
+                )
             ):
-                with api.PolymerEngine.connect() as c:
-                    prior = c.execute(
-                        text(
-                            "select dataset_id,published_version from portal_batches where id=:id and published_version is not null"
-                        ),
-                        dict(id=jid),
-                    ).first()
-                if prior:
-                    d, v = prior
-                    j["result"] = dict(
-                        resource_id=d,
-                        version=v,
-                        url="#/polymer/datasets/" + d + "?version=" + v,
-                    )
-                    event.resource_id, event.version = d, v
-                    save(db, j, "published")
-                    return public(j)
-            if action == "cancel":
-                require(
-                    state in ("uploading", "uploaded", "invalid", "review"),
-                    "当前不能取消",
-                    409,
-                )
-                save(db, j, "cancelled")
-            elif action == "reject":
-                require(state in ("review", "failed"), "当前不能驳回", 409)
-                save(db, j, "rejected")
-            else:
-                write = action == "publish"
-                require(
-                    state
-                    in (
-                        ("review", "publishing", "failed")
-                        if write
-                        else ("uploaded", "invalid", "review")
-                    ),
-                    "请先完成上传及校验",
-                    409,
-                )
-                if write:
-                    owner = db.get(api.User, j["owner_id"])
-                    require(
-                        owner
-                        and owner.is_active
-                        and not owner.must_change_passphrase
-                        and "upload" in api.module_scopes(db, owner, m),
-                        "提交人已失去上传权限，请驳回并重新提交",
-                        403,
-                    )
-                    save(db, j, "publishing")
-                    db.commit()
-                    j = fetch(db, jid, True)
-                    if j["state"] == "published":
-                        return public(j)
-                    require(j["state"] == "publishing", "发布状态已变更", 409)
-                j["actor"] = event.user_id
-                try:
-                    with db.begin_nested():
-                        result = ingest.run(api, db, j, write)
-                except Exception as exc:
-                    error = (
-                        exc.detail
-                        if isinstance(exc, HTTPException)
-                        else "处理失败，请核对清单并重试"
-                    )
-                    save(db, j, "failed" if write else "invalid", error)
-                    db.commit()
-                    if isinstance(exc, HTTPException):
-                        raise
-                    print("job", jid, type(exc).__name__, flush=True)
-                    raise HTTPException(500, error) from None
-                for item in j["spec"]["files"]:
-                    item["verified"] = True
-                if write:
-                    j["result"] = result
-                event.version = result["version"]
-                event.resource_id = result["resource_id"]
-                event.bytes = sum(f["size"] for f in j["spec"]["files"])
-                save(db, j, "published" if write else "review")
-            return public(j)
+                revision = j["revision"]
+            result = publication.transition(
+                api,
+                db,
+                db.get(api.User, event.user_id),
+                j,
+                action,
+                revision,
+                str((body or {}).get("reason", "")),
+            )
+            event.resource_id = j["result"].get("resource_id", jid)
+            event.version = j["result"].get("version")
+            event.bytes = sum(f["size"] for f in j["spec"]["files"])
+            return result
 
     @r.get("/downloads/{jid}")
     def download(jid: str, request: Request, db=Db):
@@ -474,6 +480,7 @@ def attach(r, api):
             j = fetch(db, jid)
             access(api, db, j, event)
             require(j["state"] == "ready", "导出尚未完成或已过期", 409)
+            publication.exportable(api, db, j)
             out = j["result"]
             return deliver(
                 api,

@@ -1,13 +1,13 @@
-# Atlas 0.3.1 个人密钥运维
+# DataLoom 0.5.1 个人密钥运维
 
-## 操作
+在 [密钥管理](http://127.0.0.1:28803/#/keys) 选择必要权限。默认 30 天，接受 1 至 3650 的整数。空值、非整数及超限值返回 422。仅摘要的旧密钥无法还原，可换发。换发使用 replace_id，新密钥加密并回读成功，同一事务撤销旧密钥。需要并行迁移脚本时可单独创建一把，验证新脚本后撤销旧密钥。剪贴板受限时系统选中文本供手动复制。请尽快隐藏。
 
-在可信 HTTPS 入口重新登录，选择 API Keys，勾选权限与有效期，创建后列表默认遮盖。选择查看、隐藏或复制。撤销前先检查正在运行的脚本。旧密钥只有摘要，不能还原。点击换发只预选原权限，核对当前授权并创建新密钥，更新脚本后再撤销旧密钥。
+## 传输边界
 
-普通 HTTP 入口支持查看元数据、撤销和网页传输。个人密钥的创建及回看在客户端与服务器同时受限。请勿通过 HTTP 传输长期凭据。默认 Compose 不信任客户端转发头。开通 HTTPS 需要受信任证书和匹配域名，在入口终止 TLS 并经受限网络转发时，必须清除外部转发头，只允许可信网关地址设置协议。也可在单独受信任的 TLS 监听器直接终止 TLS。保留原入口时，必须验证 HTTP 登录取得的会话无法在 HTTPS 上回看密钥。
+默认仅允许 HTTPS。仅在隔离网络中按需设置 ATLAS_HTTP_ORIGIN 启用指定站点的 HTTP 例外。HTTP 不提供保密、完整性或服务器身份保证，内网链路上的监听者可能取得登录凭据和密钥。Host 和 Origin 校验不能代替网络隔离。沿用现有内网边界，禁止对公网开放。部署可信 TLS 后删除 docker-compose.migration.yml 中的 ATLAS_HTTP_ORIGIN 并仅重建 atlas-app。默认禁用代理头。使用代理终止 TLS 时只信任受控网关并清除客户端转发头。重新经 HTTPS 登录，再确认普通 HTTP 会话不能回看。参见 [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html#https)。
 
 - POST `/api/v1/auth/api-keys` 接受 `scopes` 和可选的 `expires_in_days`，兼容原 `name`。网页短时密钥使用 `temporary=true` 和单一下载或上传权限，10 分钟内有效，传输后主动撤销。
-- GET `/api/v1/auth/api-keys` 仅返回本人个人密钥的元数据。POST `/api/v1/auth/api-keys/{id}/reveal` 仅接受具备访问资格的本人 TLS 登录会话。响应禁止缓存，禁止记录返回体。DELETE `/api/v1/auth/api-keys/{id}` 撤销本人密钥。
+- GET `/api/v1/auth/api-keys` 仅返回本人个人密钥的元数据。POST `/api/v1/auth/api-keys/{id}/reveal` 仅接受本人登录会话，限 HTTPS 或上述内网例外。响应禁止缓存，禁止记录返回体。DELETE `/api/v1/auth/api-keys/{id}` 撤销本人密钥。浏览器使用等效的 POST /api/v1/auth/api-keys/{id}/revoke，兼容限制 DELETE 的链路。
 - 核心库 `key_events` 按用户、密钥内部编号、操作及时间记录创建、回看和撤销。传输继续记入 `transfer_events`。禁止将密钥粘贴到工单、日志、URL 或截图。
 
 ## 升级和回退

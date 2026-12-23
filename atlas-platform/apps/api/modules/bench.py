@@ -3,10 +3,10 @@
 from sqlalchemy import text
 from .common import one, page, pattern
 
-DATASETS = """select d.*, (select count(*) from atlas_bench.questions where dataset_id=d.id) as n
- from atlas_bench.datasets d"""
-SCORES = "select * from atlas_bench.scores"
-RESULTS = "atlas_bench.results"
+DATASETS = """select d.*, (select count(*) from atlas_bench.live_questions where dataset_id=d.id) as n
+ from atlas_bench.live_datasets d"""
+SCORES = "select * from atlas_bench.live_scores"
+RESULTS = "atlas_bench.live_results"
 
 
 class BenchService:
@@ -45,7 +45,7 @@ class BenchService:
     def models(self, q, limit, offset):
         return page(
             self.db,
-            "select distinct model_id as id from atlas_bench.scores where model_id ilike :q",
+            "select distinct model_id as id from atlas_bench.live_scores where model_id ilike :q",
             "id",
             dict(q=pattern(q)),
             limit,
@@ -57,7 +57,7 @@ class BenchService:
         args = dict(d=dataset_id, q=pattern(q), m=model_id, v=verdict)
         # Keep questions even when this model has no answer.
         sql = f"""select q.question_id,q.title,left(q.prompt,180) as prompt,q.category,a.verdict,a.score
-          from atlas_bench.questions q left join {RESULTS} a on a.dataset_id=:d and
+          from atlas_bench.live_questions q left join {RESULTS} a on a.dataset_id=:d and
           a.question_id=q.question_id and a.model_id=:m where q.dataset_id=:d"""
         if q:
             sql += (
@@ -86,9 +86,9 @@ class BenchService:
         args = dict(d=dataset_id, q=question_id)
         row = one(
             self.db,
-            """select q.*,p.prev,p.next from atlas_bench.questions q join
+            """select q.*,p.prev,p.next from atlas_bench.live_questions q join
             (select question_id,lag(question_id) over w as prev,lead(question_id) over w as next
-             from atlas_bench.questions where dataset_id=:d window w as (order by position,question_id)) p
+             from atlas_bench.live_questions where dataset_id=:d window w as (order by position,question_id)) p
             using(question_id) where q.dataset_id=:d and question_id=:q""",
             **args,
         )
@@ -96,7 +96,7 @@ class BenchService:
             dict(a)
             for a in self.db.execute(
                 text(f"""select a.*,b.score as frozen_score,b.verdict as frozen_verdict,b.version as frozen_version
-          from {RESULTS} a left join atlas_bench.answers b using(dataset_id,question_id,model_id)
+          from {RESULTS} a left join atlas_bench.live_answers b using(dataset_id,question_id,model_id)
           where a.dataset_id=:d and a.question_id=:q order by a.model_id"""),
                 args,
             ).mappings()

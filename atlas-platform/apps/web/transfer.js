@@ -13,6 +13,8 @@ const jobLabels = {
   uploading: "上传中",
   uploaded: "待校验",
   invalid: "校验失败",
+  draft: "草稿",
+  hidden: "已下架",
   review: "待审核",
   publishing: "发布中",
   published: "已发布",
@@ -59,16 +61,20 @@ function jobCard(j) {
       );
     if (own && ["invalid", "uploaded"].includes(s))
       actions.push(jobAction(j, "validate", "重新校验"));
-    if (own && ["uploading", "invalid", "uploaded", "review"].includes(s))
+    if (own && ["uploading", "invalid", "uploaded"].includes(s))
       actions.push(jobAction(j, "cancel", "取消任务"));
-    if (state.user.modules[m] === "admin" && canUpload(m)) {
-      if (["review", "publishing", "failed"].includes(s))
-        actions.push(
-          jobAction(j, "publish", s === "review" ? "审核发布" : "重试发布"),
-        );
-      if (["review", "failed"].includes(s))
-        actions.push(jobAction(j, "reject", "驳回"));
-    }
+    if (
+      ["review", "published", "draft", "rejected", "hidden", "failed"].includes(
+        s,
+      )
+    )
+      actions.push(
+        link(
+          (own ? "mine" : "review") + "?job=" + id + "&state=" + s,
+          s === "draft" ? "查看草稿" : "查看资源进度",
+          "secondary",
+        ),
+      );
     if (r.url)
       actions.push(`<a class="primary" href="${esc(r.url)}">查看资源</a>`);
   } else if (s === "ready") actions.push(jobAction(j, "zip", "下载 ZIP"));
@@ -83,23 +89,25 @@ function jobCard(j) {
 async function center() {
   const [, mode, sub] = parts;
   if (!mode) {
-    const d = await api("/jobs?offset=" + offset());
+    const d = await api(
+      "/jobs?" + new URLSearchParams({ offset: offset(), job_id: get("job") }),
+    );
     return (
       title(
         "传输中心",
-        "上传后先校验，由模块管理员审核。导出包保留 24 小时，未提交或未审核的文件 7 天后清理。",
+        "校验完成后保存为私人草稿，请在我的资源中申请发布。导出包保留 24 小时。",
         link("transfers", "传输记录", "secondary"),
       ) +
       `<div class="cards">${modules
         .filter(visibleModule)
         .map(
           (m) =>
-            `<article class="module-card"><h3>${labels[m]}</h3>${jobLinks(m)}${canUpload(m) ? "" : "上传需要贡献者或管理员角色和上传许可"}</article>`,
+            `<article class="module-card"><h3>${labels[m]}</h3>${jobLinks(m)}${canUpload(m) ? "" : "需要模块读写权限"}</article>`,
         )
         .join("")}</div>` +
       panel(
-        "我的任务与模块审核",
-        `<div class="chips"><button id="retry" class="secondary">刷新任务</button>${modules.some(canUpload) ? link("center/batch", "批量导入", "secondary") : ""}${link("keys", "管理 API Key")} <a href="/docs">API 文档</a></div>` +
+        get("job") ? "任务详情" : "我的任务与模块审核",
+        `<div class="chips">${get("job") ? link("center", "全部任务") : ""}<button id="retry" class="secondary">刷新任务</button>${modules.some(canUpload) ? link("center/batch", "批量导入", "secondary") : ""}${link("keys", "管理 API Key")} <a href="/docs">API 文档</a></div>` +
           (d.items.length
             ? table(
                 ["资源", "状态与进度", "任务详情", "操作"],
@@ -129,9 +137,9 @@ async function center() {
   const exporting = mode === "export",
     m = exporting ? sub : mode;
   if (!modules.includes(m) || !visibleModule(m))
-    return empty("账户需获批并开通模块访问权限");
+    return empty("当前模块无访问权限");
   const back = link("center", "← 传输中心"),
-    id = get("target"),
+    id = get("edition") ? "" : get("target"),
     v = get("base"),
     resume = get("resume");
   if (exporting)
@@ -147,10 +155,14 @@ async function center() {
           note,
       )
     );
-  if (!canUpload(m))
-    return back + empty("请联系管理员开通上传许可和模块贡献者权限");
+  if (!canUpload(m)) return back + empty("请联系管理员设置模块读写权限");
   const field = (key, label, required = false) =>
     `<label>${label}<input name="${key}" ${required ? "required" : ""}></label>`;
+  const currentTags =
+    m === "polymer" && id && !resume
+      ? (await api("/polymer/datasets/" + e(id))).tags || []
+      : [];
+  const purposeFields = `<fieldset><legend>训练用途与数据形态（可多选）</legend><div class="chips">${purposes.map((t) => `<label><input type="checkbox" name="purpose" ${currentTags.includes(t) ? "checked" : ""} value="${t}">${t}</label>`).join("")}</div></fieldset>`;
   const fields = {
     literature:
       field("title", "论文题目", true) +
@@ -164,7 +176,8 @@ async function center() {
       field("name", "数据集名称", true) +
       field("slug", "目录短名（可选）") +
       field("category", "分类", true) +
-      field("tags", "标签，用逗号分隔") +
+      field("tags", "研究标签，用逗号分隔") +
+      purposeFields +
       '<label>数据说明<textarea name="description" required></textarea></label>',
     bench:
       field("dataset_id", "评测集标识", true) +
@@ -183,17 +196,30 @@ async function center() {
       ? "请上传 results.jsonl，审核后向模块用户公开。个人试答请进入具体题目提交。"
       : "请上传 questions.jsonl 和引用的 PNG、JPEG。题库发布后可另行提交成绩。",
   };
-  const prev = resume ? await api("/uploads/" + resume) : null;
+  const prev =
+    resume || get("replace")
+      ? await api("/uploads/" + (resume || get("replace")))
+      : null;
   return (
     back +
     title(
-      resume ? "继续上传" : id ? addNames[m] : createNames[m],
-      prev ? "重新选择原文件或目录，按摘要匹配后自动续传。" : help[m],
+      get("replace")
+        ? "替换草稿文件"
+        : resume
+          ? "继续上传"
+          : id
+            ? addNames[m]
+            : createNames[m],
+      get("replace")
+        ? "请选择整套新文件。校验成功后替换原草稿，沿用原元数据。"
+        : prev
+          ? "重新选择原文件或目录，按摘要匹配后自动续传。"
+          : help[m],
     ) +
     panel(
       id ? esc(id + "  " + v) : "资源与文件",
       `<form class="desk" data-desk="upload" data-mod="${m}">
- ${prev ? prev.spec.files.map((f) => esc(f.path) + " " + size(f.received) + " / " + size(f.size)).join("<br>") : (id ? "" : fields[m]) + (m === "polymer" ? field("message", "版本说明") : "")}
+ ${prev ? prev.spec.files.map((f) => esc(f.path) + " " + size(f.received) + " / " + size(f.size)).join("<br>") : (id ? (m === "polymer" ? purposeFields : "") : fields[m]) + (m === "polymer" ? field("message", "版本说明") : "")}
  ${m === "bench" ? `<a href="/static/${id ? "results" : "questions"}.jsonl" download>下载 JSONL 示例</a>` : ""}
  <label>选择文件（可多选）<input type="file" name="files" multiple></label>
  <label>或选择文件夹（保留内部目录）<input type="file" name="folder" webkitdirectory multiple></label>
@@ -235,7 +261,7 @@ async function submitBatch(form, out) {
   });
   if (
     !confirm(
-      "将以下文件分批提交审核，已完成的任务独立保留。\n" +
+      "将以下文件分批保存为草稿，已完成的任务独立保留。\n" +
         plan
           .map((x) => x.entry.module + " · " + x.entry.paths.join(", "))
           .join("\n"),
@@ -291,6 +317,14 @@ async function deskUpload(form, m, fd, out, batch = null) {
             .map((x) => x.trim())
             .filter(Boolean)
         : v.trim();
+  if (m === "polymer" && !batch && !resume) {
+    if (target) metadata.purposes = fd.getAll("purpose");
+    else
+      metadata.tags = [
+        ...new Set([...(metadata.tags || []), ...fd.getAll("purpose")]),
+      ];
+    delete metadata.purpose;
+  }
   const scope = m + ":upload";
   if (!task)
     task = await authorized(scope, (k) =>
@@ -298,6 +332,9 @@ async function deskUpload(form, m, fd, out, batch = null) {
         "/uploads",
         json({
           module: m,
+          edition: !!get("edition"),
+          replaces: get("replace"),
+          prior_revision: Number(get("rev")),
           metadata: batch?.entry.metadata || metadata,
           files,
           target: batch?.entry.target || target,
@@ -349,7 +386,7 @@ async function deskUpload(form, m, fd, out, batch = null) {
     }
   });
   out.textContent = "文件已接收，正在校验…";
-  await authorized(scope, (k) =>
+  return authorized(scope, (k) =>
     api(base + "/validate", { method: "POST" }, k),
   );
 }
@@ -368,9 +405,12 @@ app.addEventListener("submit", async (ev) => {
         btn.disabled = false;
         return;
       }
-    } else if (form.dataset.desk === "upload")
-      await deskUpload(form, m, fd, out);
-    else {
+    } else if (form.dataset.desk === "upload") {
+      const j = await deskUpload(form, m, fd, out);
+      toast("已保存为私人草稿");
+      navigate("mine?job=" + j.id);
+      return;
+    } else {
       const resources = fd
         .get("resources")
         .trim()
@@ -392,7 +432,8 @@ app.addEventListener("submit", async (ev) => {
         ),
       );
     }
-    if (form.isConnected) navigate("center");
+    if (form.isConnected)
+      navigate(form.dataset.desk === "batch" ? "mine" : "center");
   } catch (err) {
     out.textContent = err.message + " · 可回传输中心查看任务";
     btn.disabled = false;

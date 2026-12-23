@@ -18,13 +18,6 @@ def test_private_credentials(client, monkeypatch):
     c, a = client
     _, admin, _ = account(c, "reviewer")
     uid, user, body = account(c, "author")
-    access = "/api/v1/admin/users/" + uid + "/access"
-    assert (
-        c.put(
-            access, headers=admin, json=dict(approved=True, allow_upload=False)
-        ).status_code
-        == 200
-    )
     opt = dict(scopes=["polymer:download"])
 
     def issue(**kw):
@@ -102,9 +95,6 @@ def test_private_credentials(client, monkeypatch):
     assert r.headers["cache-control"] == "no-store" and secrets.compare_digest(
         r.json()["api_key"], first["api_key"]
     )
-    c.put(access, headers=admin, json=dict(approved=False, allow_upload=False))
-    assert c.post(url(first), headers=user).status_code == 403
-    c.put(access, headers=admin, json=dict(approved=True, allow_upload=False))
     with a.SessionLocal.begin() as db:
         db.get(a.ApiKey, second["id"]).expires_at = a.utcnow()
         assert db.query(a.KeyEvent).filter_by(operation="reveal").count() == 1
@@ -153,3 +143,44 @@ def test_detail(tmp_path, ext):
     for row, col in [(21, 0), (0, -1), (0, 6)]:
         with pytest.raises(HTTPException):
             storage.preview(path, row, column=col)
+
+
+def test_intranet_key_policy(client, monkeypatch):
+    c, a = client
+    monkeypatch.setenv("ATLAS_HTTP_ORIGIN", "http://atlas.test:28803")
+    http = TestClient(a.app, base_url="http://atlas.test:28803")
+    _, h, _ = account(http, "intranet")
+    body = dict(scopes=["bench:download"])
+
+    def issue(**kwargs):
+        return http.post(KEYS, headers=h, json={**body, **kwargs})
+
+    for days in [None, "", 0, -5, 3651, True, 1.25]:
+        assert issue(expires_in_days=days).status_code == 422
+    from datetime import datetime
+
+    old = issue().json()
+    assert (
+        29.99
+        < (datetime.fromisoformat(old["expires_at"]) - a.utcnow()).total_seconds()
+        / 86400
+        <= 30
+    )
+    assert issue(replace_id=old["id"], expires_in_days=0).status_code == 422
+    assert http.post(KEYS + "/" + old["id"] + "/reveal", headers=h).status_code == 200
+    assert issue(replace_id=old["id"], expires_in_days=12).status_code == 201
+    assert http.post(KEYS + "/" + old["id"] + "/reveal", headers=h).status_code == 410
+    assert (
+        issue(temporary=True, scopes=["bench:upload", "bench:download"]).status_code
+        == 403
+    )
+    tmp = issue(temporary=True).json()
+    assert (
+        595
+        < (datetime.fromisoformat(tmp["expires_at"]) - a.utcnow()).total_seconds()
+        <= 600
+    )
+
+    path=KEYS+'/'+tmp['id']+'/revoke'
+    assert http.post(path, headers={'Authorization':'Bearer '+tmp['api_key']}).status_code==401
+    for _ in range(2):assert http.post(path,headers=h).status_code==204

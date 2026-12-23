@@ -1,0 +1,924 @@
+.loom button,
+.loom input {
+  font: inherit;
+  color: inherit;
+}
+.loom button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.loom button:focus-visible,
+.loom input:focus-visible {
+  outline: 3px solid #36a990;
+  outline-offset: 2px;
+}
+.loom button:hover {
+  color: var(--teal);
+}
+.loom h1,
+.loom h2,
+.loom p {
+  margin: 0;
+}
+.loom svg {
+  display: block;
+  flex-shrink: 0;
+}
+.loom svg.ico {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.loom button {
+  transition: background-color 0.15s;
+}
+.loom .flex,
+.loom .top,
+.loom .wordmark,
+.loom .nav,
+.loom .titlebar,
+.loom .entry,
+.loom .row,
+.loom .task,
+.loom .menu :is(a, button),
+.loom .brandmark,
+.loom .finder,
+.loom .avatar,
+.loom .boxicon,
+.loom .browse .categories {
+  display: flex;
+  align-items: center;
+}
+.loom .between,
+.loom .top,
+.loom .titlebar {
+  justify-content: space-between;
+}
+.loom .flex {
+  gap: 12px;
+}
+.loom aside {
+  background: white;
+  position: fixed;
+  inset: 0 auto 0 0;
+  padding: 0 16px 20px;
+  width: 228px;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  border-right: 1px solid var(--rule);
+  z-index: 7;
+}
+.loom .wordmark {
+  height: 78px;
+  min-height: 78px;
+  padding: 0 10px;
+  gap: 9px;
+  font-weight: 720;
+  letter-spacing: -1px;
+  font-size: 23px;
+}
+.loom .brandmark {
+  height: 33px;
+  width: 33px;
+  justify-content: center;
+}
+.loom .label {
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  color: #748583;
+  font-weight: 600;
+  margin: 26px 13px 10px;
+}
+.loom .nav {
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 8px;
+  gap: 11px;
+  font-weight: 520;
+  color: #475c60;
+  margin: 3px 0;
+}
+.loom .nav:hover,
+.loom .sub a:hover,
+.loom .row:hover,
+.loom .task:hover,
+.loom .menu :is(a, button):hover,
+.loom .entry:hover {
+  background: #f1f7f5;
+}
+.loom .nav.active {
+  color: #066d60;
+  background: #e4f3ee;
+  font-weight: 650;
+}
+.loom .nav small,
+.loom .sub small {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.75;
+  margin-left: -4px;
+}
+.loom .sub {
+  margin: 0 0 6px 21px;
+  border-left: 1px solid #dce4e2;
+  padding-left: 12px;
+}
+.loom .sub a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  text-align: left;
+  width: 100%;
+  padding: 8px 7px;
+  border-radius: 6px;
+  color: var(--text);
+}
+.loom .sub small {
+  font-size: 11px;
+}
+.loom .sub a.pick {
+  color: var(--teal);
+  font-weight: 650;
+  background: #eff7f4;
+}
+.loom .bottom {
+  margin-top: auto;
+  padding-top: 20px;
+}
+.loom .bottom .nav {
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+  padding-top: 17px;
+}
+.loom .top {
+  height: 70px;
+  background: #fff;
+  border-bottom: 1px solid var(--rule);
+  padding: 0 3vw;
+}
+.loom .crumb {
+  font-size: 15px;
+  font-weight: 600;
+}
+.loom .crumb span {
+  color: #74827f;
+  font-size: 13px;
+  font-weight: 400;
+}
+.loom .action {
+  background: var(--teal);
+  color: white;
+  border-radius: 8px;
+  padding: 9px 15px;
+  gap: 7px;
+  font-weight: 550;
+}
+.loom .action:hover {
+  background: #045347;
+  color: white;
+}
+.loom .avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #d9eee9;
+  color: #136459;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 650;
+}
+.loom .uploader {
+  position: relative;
+}
+.loom .menu {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  z-index: 5;
+  box-shadow: 0 9px 34px #12352922;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  width: 182px;
+}
+.loom .menu :is(a, button) {
+  gap: 10px;
+  padding: 11px 10px;
+  width: 100%;
+  border-radius: 6px;
+}
+.loom.wrap {
+  max-width: 1510px;
+  margin: auto;
+  padding: 26px 3vw 50px;
+}
+.loom .intro {
+  position: relative;
+  overflow: hidden;
+  border-radius: 17px;
+  background: #103c39;
+  color: white;
+  isolation: isolate;
+  padding: 30px 36px 32px;
+}
+.loom .eyebrow {
+  color: #ade3d7;
+  font-size: 12px;
+  letter-spacing: 1.6px;
+  font-weight: 550;
+}
+.loom .intro h1 {
+  font-size: clamp(34px, 3.15vw, 51px);
+  font-weight: 650;
+  letter-spacing: -1.9px;
+  line-height: 1.15;
+  margin: 8px 0;
+}
+.loom .intro p {
+  color: #d5e5df;
+  font-size: 14px;
+}
+.loom .weave {
+  position: absolute;
+  width: 65%;
+  height: 100%;
+  right: 0;
+  top: 0;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, #000 40%);
+}
+.loom .finder {
+  background: #fff;
+  padding: 6px 7px 6px 17px;
+  border-radius: 10px;
+  color: #516661;
+  max-width: 630px;
+  width: 69%;
+  margin-top: 24px;
+  gap: 11px;
+  box-shadow: 0 4px 18px #001c1814;
+}
+.loom .finder input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  font-size: 14px;
+}
+.loom .finder input::placeholder {
+  color: #788a89;
+}
+.loom .finder:focus-within {
+  box-shadow: 0 0 0 3px #7ce6cb;
+}
+.loom .finder button {
+  padding: 8px 20px;
+}
+.loom .finder kbd {
+  color: #748481;
+  border: 1px solid #d6dfdb;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.loom .panel {
+  background: #fff;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.loom .stats {
+  margin: 20px 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.loom .entry {
+  text-align: left;
+  position: relative;
+  gap: 15px;
+  padding: 23px clamp(13px, 1.65vw, 30px);
+  min-width: 0;
+}
+.loom .stats > div + div .entry:before {
+  content: "";
+  position: absolute;
+  top: 23px;
+  bottom: 23px;
+  border-left: 1px solid var(--rule);
+  left: 0;
+}
+.loom .boxicon {
+  background: var(--bg);
+  color: var(--fg);
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.loom .boxicon .ico {
+  width: 22px;
+  height: 22px;
+}
+.loom .paper {
+  --fg: #386dad;
+  --bg: #eaf2ff;
+}
+.loom .data {
+  --fg: #0c8170;
+  --bg: #e1f5ed;
+}
+.loom .bench {
+  --fg: #9361b5;
+  --bg: #f2ecfa;
+}
+.loom .entry .kind {
+  font-size: 14px;
+  font-weight: 600;
+  display: block;
+}
+.loom .entry .kind span {
+  color: #6b7c7f;
+  font-size: 12px;
+  font-weight: 400;
+  padding-left: 5px;
+}
+.loom .entry b {
+  display: block;
+  font-size: 29px;
+  letter-spacing: -0.8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.26;
+  margin-top: 3px;
+}
+.loom .entry .arrow {
+  margin-left: auto;
+  align-self: flex-start;
+  color: #839491;
+}
+.loom .detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(285px, 1fr);
+  gap: 20px;
+}
+.loom .titlebar {
+  padding: 20px 22px 15px;
+  gap: 9px;
+}
+.loom h2 {
+  font-size: 17px;
+  letter-spacing: -0.2px;
+  font-weight: 650;
+}
+.loom .all {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--teal);
+  font-size: 13px;
+}
+.loom .all .ico {
+  width: 15px;
+}
+.loom .categories {
+  gap: 4px;
+  padding: 0 20px 14px;
+  flex-wrap: wrap;
+}
+.loom .categories a {
+  font-size: 13px;
+  padding: 5px 12px;
+  border-radius: 7px;
+  color: var(--text);
+}
+.loom .categories .sel {
+  color: #066b5b;
+  background: #e5f3ed;
+  font-weight: 600;
+}
+.loom .row,
+.loom .task {
+  text-align: left;
+  padding: 15px 21px;
+  border-top: 1px solid #edf1f0;
+  width: 100%;
+  gap: 12px;
+}
+.loom .row .boxicon,
+.loom .task .boxicon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+.loom .row .ico,
+.loom .task .ico {
+  width: 18px;
+  height: 18px;
+}
+.loom .info {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.loom .info strong,
+.loom .info small {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.loom .info strong {
+  font-weight: 570;
+}
+.loom .info small {
+  font-size: 12px;
+  color: #677a7e;
+  margin-top: 3px;
+}
+.loom .time {
+  color: #758486;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.loom .task {
+  padding: 18px 20px;
+}
+.loom .tag {
+  display: inline-block;
+  white-space: nowrap;
+  color: var(--fg);
+  background: var(--bg);
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+.loom .extra {
+  background: #fff7e2;
+  color: #956113;
+}
+.loom .track {
+  background: #e9efed;
+  height: 4px;
+  display: block;
+  margin-top: 9px;
+  border-radius: 6px;
+  max-width: 220px;
+}
+.loom .track i {
+  display: block;
+  height: 100%;
+  background: #189d84;
+  border-radius: 6px;
+}
+.loom .tasknote {
+  font-size: 13px;
+  color: #607373;
+  line-height: 1.7;
+  border-top: 1px solid var(--rule);
+  padding: 18px 22px;
+}
+.loom .tasknote button {
+  margin-top: 8px;
+}
+.loom .foot {
+  color: #758783;
+  font-size: 12px;
+  text-align: center;
+  margin-top: 20px;
+}
+.loom .mobile,
+.loom #veil {
+  display: none;
+}
+.loom button[hidden],
+.loom div[hidden] {
+  display: none;
+}
+@media (max-width: 1140px) {
+  .loom .entry .kind span {
+    display: block;
+    padding: 0;
+  }
+  .loom .entry {
+    gap: 10px;
+  }
+  .loom .entry b {
+    font-size: 24px;
+  }
+  .loom .detail {
+    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  }
+  .loom .row,
+  .loom .task {
+    padding: 15px;
+  }
+  .loom .intro {
+    padding: 28px;
+  }
+  .loom .finder {
+    width: 82%;
+  }
+  .loom.wrap {
+    padding: 22px;
+  }
+  .loom .stats,
+  .loom .detail {
+    gap: 12px;
+  }
+  .loom .stats {
+    gap: 0;
+  }
+  .loom .time {
+    display: none;
+  }
+}
+@media (max-width: 970px) {
+  .loom .mobile {
+    display: block;
+  }
+  .loom aside {
+    display: none;
+  }
+  body.drawer .loom aside {
+    display: flex;
+  }
+  body.drawer .loom #veil {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #09262355;
+    z-index: 6;
+  }
+}
+@media (max-width: 730px) {
+  .loom .detail {
+    display: flex;
+    flex-direction: column;
+  }
+  .loom .intro {
+    padding: 22px 18px;
+  }
+  .loom .finder {
+    width: 100%;
+    padding: 5px 5px 5px 10px;
+    gap: 6px;
+  }
+  .loom .finder button {
+    padding: 8px 14px;
+  }
+  .loom .finder kbd,
+  .loom .entry .arrow,
+  .loom .crumb span {
+    display: none;
+  }
+  .loom .stats {
+    margin: 12px 0;
+  }
+  .loom .entry {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 12px;
+    gap: 5px;
+  }
+  .loom .entry .boxicon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+  .loom .entry .boxicon svg {
+    width: 17px;
+    height: 17px;
+  }
+  .loom .entry .kind {
+    font-size: 13px;
+  }
+  .loom .entry .kind span {
+    font-size: 11px;
+  }
+  .loom .entry b {
+    font-size: 21px;
+  }
+  .loom .weave {
+    opacity: 0.6;
+    width: 76%;
+  }
+  .loom.wrap {
+    padding: 12px;
+  }
+  .loom .top {
+    height: 58px;
+    padding: 0 14px;
+  }
+  .loom .categories {
+    padding: 0 9px 10px;
+  }
+  .loom .categories a {
+    padding: 5px 9px;
+  }
+  .loom .titlebar {
+    padding: 16px;
+  }
+  .loom .flex {
+    gap: 9px;
+  }
+  .loom .action {
+    padding: 8px 10px;
+  }
+  .loom .info strong {
+    font-size: 13px;
+  }
+  .loom .row .time {
+    display: none;
+  }
+  .loom .eyebrow {
+    font-size: 10px;
+  }
+  .loom .intro p {
+    font-size: 13px;
+  }
+}
+:root {
+  --ink: #172e32;
+  --muted: #617572;
+  --line: #e1e8e6;
+  --soft: #f6f8f7;
+  --navy: #103c39;
+  --blue: #086d61;
+  --teal: var(--blue);
+  --text: #56696e;
+  --rule: var(--line);
+}
+.loom {
+  line-height: 1.48;
+}
+.loom a {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration: none;
+}
+.loom .all {
+  color: var(--teal);
+}
+.loom .wordmark {
+  font-weight: 720;
+}
+.loom .menu strong {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 10px;
+}
+.loom .panel {
+  margin: 0;
+  box-shadow: none;
+}
+.loom .stats,
+.loom .results {
+  margin: 20px 0;
+}
+.loom .finder input {
+  width: auto;
+  padding: 0;
+  box-shadow: none;
+}
+.loom .eyebrow {
+  text-transform: uppercase;
+}
+.loom .crumb {
+  color: var(--ink);
+}
+.loom .entry {
+  height: 100%;
+}
+.loom .pending {
+  display: block;
+  text-align: center;
+  padding: 24px 6px;
+  width: 100%;
+  color: var(--muted);
+}
+.loom .categories a:hover {
+  background: #eff7f4;
+}
+.loom .tasknote {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.loom .tasknote a {
+  font-weight: 500;
+}
+.loom .tag {
+  white-space: normal;
+  max-width: 38%;
+}
+.loom .results .titlebar {
+  background: var(--soft);
+  padding: 12px 20px;
+}
+.loom .results > .titlebar {
+  background: white;
+}
+.loom .results .empty {
+  padding: 10px;
+}
+.loom .results .row {
+  padding-block: 10px;
+}
+.workspace {
+  margin-left: 228px;
+}
+.loom .top {
+  position: relative;
+  z-index: 5;
+}
+.loom aside a {
+  flex-shrink: 0;
+}
+.loom .sub a {
+  font-weight: 400;
+}
+.loom #side {
+  height: 100dvh;
+}
+.loom .nav {
+  min-height: 42px;
+}
+.loom a:focus-visible,
+button:focus-visible {
+  outline: 3px solid #36a990;
+  outline-offset: -3px;
+}
+.primary,
+.filters .primary,
+.primary:hover {
+  background: var(--teal);
+}
+.secondary,
+button.secondary,
+.tabs a.on {
+  background: #e5f3ed;
+  color: #086d61;
+}
+.auth-shell {
+  background: #103c39;
+  grid-template-columns: minmax(0, 620px) minmax(330px, 425px);
+  justify-content: center;
+  gap: 4vw;
+  padding: 5vw;
+}
+.auth-intro {
+  width: 100%;
+}
+.auth-intro .intro {
+  padding: 42px 0 240px;
+}
+.auth-intro .intro h1 {
+  font-size: clamp(48px, 6vw, 86px);
+}
+.auth-intro .intro p {
+  font-size: 18px;
+}
+.auth-intro .weave {
+  top: auto;
+  bottom: 0;
+  height: 52%;
+  width: 100%;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 20%,
+    black 80%,
+    transparent
+  );
+}
+.auth-card {
+  min-width: 0;
+  box-shadow: 0 24px 72px #00231f55;
+}
+.auth-card .primary {
+  padding: 13px;
+}
+.auth-card .field input:focus {
+  box-shadow: 0 0 0 3px #086d611a;
+}
+@media (max-width: 970px) {
+  .workspace {
+    margin: 0;
+  }
+  .auth-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    justify-content: center;
+  }
+  .auth-intro {
+    max-width: 430px;
+  }
+  .auth-intro .intro {
+    padding: 8px 5px 22px;
+  }
+  .auth-intro .intro h1 {
+    font-size: 40px;
+  }
+  .auth-intro .intro p {
+    font-size: 14px;
+  }
+  .auth-intro .weave {
+    height: 90%;
+    width: 65%;
+    opacity: 0.4;
+  }
+  .auth-card {
+    padding: 24px;
+  }
+}
+@media (max-width: 730px) {
+  .loom .stats {
+    margin: 12px 0;
+  }
+  .loom .tag {
+    font-size: 11px;
+    max-width: 28%;
+  }
+  .loom .row,
+  .loom .task {
+    gap: 8px;
+    padding: 13px;
+  }
+  .loom .finder input {
+    font-size: 13px;
+  }
+  .loom .categories a {
+    padding: 6px 9px;
+  }
+  .loom .titlebar h2 {
+    font-size: 16px;
+  }
+  .loom .kind b {
+    font-size: clamp(16px, 5vw, 21px);
+    overflow-wrap: anywhere;
+  }
+  .loom .kind {
+    max-width: 100%;
+  }
+  .loom .entry {
+    padding-inline: 9px;
+  }
+  .loom .time {
+    display: none;
+  }
+}
+
+.loom {
+  font-size: 14px;
+}
+.loom .nav {
+  font-weight: 520;
+}
+.loom .row,
+.loom .task {
+  min-width: 0;
+}
+.loom .finder input {
+  border-radius: 0;
+}
+.loom .stats > div {
+  min-width: 0;
+}
+.loom .wordmark img {
+  height: 33px;
+}
+.loom .entry:focus-visible {
+  border-radius: 10px;
+}
+.loom .row:focus .info strong,
+.loom .task:focus .info strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 730px) {
+  .loom .row .info small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .loom .weave {
+    mask-image: linear-gradient(to right, transparent, #000 78%);
+  }
+  .loom .tag {
+    max-width: 31%;
+  }
+  .loom .intro {
+    border-radius: 14px;
+  }
+}

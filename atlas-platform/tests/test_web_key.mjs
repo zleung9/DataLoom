@@ -42,8 +42,8 @@ for (const behavior of ["success", "interrupted", "retry", "throw"]) {
     assert.equal(calls.length, behavior === "retry" ? 2 : 1);
     for (const args of calls)
       assert.deepEqual(args, [
-        "/auth/api-keys/test",
-        "DELETE",
+        "/auth/api-keys/test/revoke",
+        "POST",
         true,
         "session-before",
       ]);

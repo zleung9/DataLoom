@@ -156,6 +156,7 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = "users"
+    revision: Mapped[int] = mapped_column(default=1)
     id: Mapped[str] = mapped_column(
         String(32), primary_key=True, default=lambda: uuid.uuid4().hex
     )
@@ -351,12 +352,15 @@ PolymerEngine = (
 Base.metadata.create_all(engine)
 STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Atlas Platform API", version="0.3.1")
+app = FastAPI(title="DataLoom API", version="0.5.1")
 app.mount("/static", StaticFiles(directory=str(WEB_ROOT)), name="static")
 
 
 @app.middleware("http")
 async def identify(request, call_next):
+    import time
+
+    started = time.perf_counter()
     rid = request.headers.get("X-Request-ID", "")
     request.state.rid = (
         rid
@@ -375,6 +379,9 @@ async def identify(request, call_next):
             },
             500,
         )
+    response.headers["Server-Timing"] = (
+        f"app;dur={(time.perf_counter() - started) * 1000:.1f}"
+    )
     response.headers["X-Request-ID"] = request.state.rid
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -505,12 +512,15 @@ class ApiKeyBody(BaseModel):
         default_factory=lambda: ["polymer:read", "literature:read", "bench:read"]
     )
     temporary: bool = False
-    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    expires_in_days: int = Field(default=30, ge=1, le=3650, strict=True)
+    replace_id: str | None = None
 
 
-class AccessBody(BaseModel):
-    approved: bool
-    allow_upload: bool
+class Grant(BaseModel):
+    revision: int
+    modules: dict[str, str] = Field(default_factory=dict)
+    active: bool | None = None
+    model_config = {"extra": "forbid"}
 
 
 class ModuleRoleBody(BaseModel):
@@ -560,8 +570,6 @@ def authenticate_api_key(db: Session, authorization: str | None) -> tuple[User, 
     user = db.get(User, key.user_id)
     if not user or not user.is_active or user.must_change_passphrase:
         raise HTTPException(status_code=403, detail="User is disabled")
-    if not access_policy(db, user)["approved"]:
-        raise HTTPException(403, "账户尚未获准访问")
     key.last_used_at = utcnow()
     db.commit()
     return user, key
@@ -597,16 +605,6 @@ def require_scope(key: ApiKey, module: str, operation: str):
         raise HTTPException(status_code=403, detail=f"Missing scope {needed}")
 
 
-def access_policy(db, user):
-    policy = db.get(AccountAccess, user.id)
-    # Existing users keep their original module grants. An upload still
-    # requires a contributor/admin role and a matching API key.
-    return dict(
-        approved=policy is None or policy.approved,
-        allow_upload=policy is None or policy.allow_upload,
-    )
-
-
 def assigned_role(db, user, module):
     binding = db.scalar(
         select(UserModuleRole).where(
@@ -617,11 +615,9 @@ def assigned_role(db, user, module):
 
 
 def module_scopes(db: Session, user: User, module: str) -> set[str]:
-    policy = access_policy(db, user)
-    if not policy["approved"]:
+    if not user or not user.is_active or user.must_change_passphrase:
         return set()
-    scopes = ROLE_SCOPES.get(assigned_role(db, user, module), set())
-    return scopes if policy["allow_upload"] else scopes - {"upload"}
+    return ROLE_SCOPES.get(assigned_role(db, user, module), set())
 
 
 @app.get("/healthz")
@@ -653,20 +649,20 @@ def module_summary(module: str, db: Db, authorization: str | None = Header(None)
         return {
             "module": module,
             "datasets": db.execute(
-                text("select count(*) from atlas_bench.datasets")
+                text("select count(*) from atlas_bench.live_datasets")
             ).scalar_one(),
             "questions": db.execute(
-                text("select count(*) from atlas_bench.questions")
+                text("select count(*) from atlas_bench.live_questions")
             ).scalar_one(),
             "answers": db.execute(
-                text("select count(*) from atlas_bench.results")
+                text("select count(*) from atlas_bench.live_results")
             ).scalar_one(),
         }
     if module == "literature":
         return {
             "module": module,
             "papers": db.execute(
-                text("select count(*) from atlas_literature.papers")
+                text("select count(*) from atlas_literature.live_papers")
             ).scalar_one(),
         }
     if PolymerEngine is None:
@@ -675,13 +671,13 @@ def module_summary(module: str, db: Db, authorization: str | None = Header(None)
         return {
             "module": module,
             "datasets": connection.execute(
-                text("select count(*) from datasets")
+                text("select count(*) from live_datasets")
             ).scalar_one(),
             "files": connection.execute(
-                text("select count(*) from files")
+                text("select count(*) from live_files")
             ).scalar_one(),
             "versions": connection.execute(
-                text("select count(*) from versions")
+                text("select count(*) from live_versions")
             ).scalar_one(),
         }
 
@@ -807,7 +803,7 @@ def submit_bench_evaluation(
         if not record:
             if not db.execute(
                 text(
-                    "select 1 from atlas_bench.questions where dataset_id=:d and question_id=:q"
+                    "select 1 from atlas_bench.live_questions where dataset_id=:d and question_id=:q"
                 ),
                 dict(d=body.dataset_id, q=body.question_id),
             ).first():
@@ -912,18 +908,13 @@ def authorize_module_read(db: Session, authorization: str | None, module: str) -
 @app.get("/api/v1/auth/me")
 def current_user(authorization: str | None = Header(default=None), db: Db = None):
     user = authenticate_session(db, authorization)
-    policy = access_policy(db, user)
-    roles = {
-        module: assigned_role(db, user, module) if policy["approved"] else "none"
-        for module in MODULES
-    }
+    roles = {module: assigned_role(db, user, module) for module in MODULES}
     return {
         "id": user.id,
         "username": user.username,
         "email": user.email,
         "role": user.role,
         "modules": roles,
-        **policy,
     }
 
 
@@ -950,8 +941,9 @@ def register(body: RegisterBody, db: Db):
         )
     ):
         raise HTTPException(status_code=409, detail="Username or email already exists")
-    # The first account bootstraps the installation. Later accounts start as
-    # members and must be granted a stronger role by an administrator.
+    # Serialize first-account bootstrap.
+    if db.bind.dialect.name == "postgresql":
+        db.execute(text("select pg_advisory_xact_lock(501123)"))
     initial_role = "admin" if db.scalar(select(User.id).limit(1)) is None else "member"
     user = User(
         username=body.username,
@@ -961,14 +953,12 @@ def register(body: RegisterBody, db: Db):
     )
     db.add(user)
     db.flush()
-    if initial_role != "admin":
-        db.add(AccountAccess(user_id=user.id, approved=False, allow_upload=False))
     for module in MODULES:
         db.add(
             UserModuleRole(
                 user_id=user.id,
                 module=module,
-                role="admin" if initial_role == "admin" else "viewer",
+                role="admin" if initial_role == "admin" else "contributor",
             )
         )
     db.commit()
@@ -977,7 +967,6 @@ def register(body: RegisterBody, db: Db):
         "username": user.username,
         "email": user.email,
         "role": user.role,
-        "approved": initial_role == "admin",
     }
 
 
@@ -1013,12 +1002,17 @@ def login(body: LoginBody, request: Request, db: Db):
 
 
 def personal_session(request, authorization, db, user):
-    if request.scope["scheme"] != "https" or not bearer(authorization).startswith(
-        "tls."
+    if request.scope["scheme"] == "https" and bearer(authorization).startswith("tls."):
+        return
+    origin = os.getenv("ATLAS_HTTP_ORIGIN", "")
+    if (
+        origin
+        and request.scope["scheme"] == "http"
+        and str(request.base_url).rstrip("/") == origin
+        and request.headers.get("origin", origin) == origin
     ):
-        raise HTTPException(403, "请通过可信 HTTPS 入口重新登录后管理个人密钥")
-    if not access_policy(db, user)["approved"]:
-        raise HTTPException(403, "账户尚未获准访问")
+        return
+    raise HTTPException(403, "当前入口未启用个人密钥管理")
 
 
 @app.post("/api/v1/auth/api-keys", status_code=201)
@@ -1060,6 +1054,21 @@ def create_api_key(
         keyring.seal(key, raw)
     db.add(key)
     db.flush()
+    if body.replace_id:
+        old = db.get(ApiKey, body.replace_id, with_for_update=True)
+        if (
+            body.temporary
+            or not old
+            or old.user_id != raw_user.id
+            or old.purpose != "personal"
+            or old.revoked_at
+            or is_expired(old.expires_at)
+        ):
+            raise HTTPException(409, "原密钥不可换发")
+        if keyring.open_key(key) != raw:
+            raise HTTPException(503, "新密钥校验失败")
+        old.revoked_at = utcnow()
+        db.add(KeyEvent(user_id=raw_user.id, key_id=old.id, operation="revoke"))
     db.add(KeyEvent(user_id=raw_user.id, key_id=key.id, operation="create"))
     db.commit()
     return {
@@ -1123,6 +1132,7 @@ def reveal_key(
     return {"api_key": raw}
 
 
+@app.post("/api/v1/auth/api-keys/{key_id}/revoke", status_code=204)
 @app.delete("/api/v1/auth/api-keys/{key_id}", status_code=204)
 def revoke_api_key(
     key_id: str, authorization: str | None = Header(default=None), db: Db = None
@@ -1138,84 +1148,84 @@ def revoke_api_key(
     db.commit()
 
 
-def permission_target(db, admin, user_id):
-    target = db.scalar(select(User).where(User.id == user_id).with_for_update())
-    if not target:
-        raise HTTPException(404, "用户不存在")
-    if admin.id == user_id or target.role == "admin" or not target.is_active:
-        raise HTTPException(403, "不能修改本人、平台管理员或已停用账户")
-    return target
+def managed(db, actor):
+    return sorted(m for m in MODULES if "admin" in module_scopes(db, actor, m))
 
 
-@app.put("/api/v1/admin/users/{user_id}/access")
-def set_access(
-    user_id: str, body: AccessBody, db: Db, authorization: str | None = Header(None)
-):
-    admin = authenticate_session(db, authorization)
-    if admin.role != "admin" or not access_policy(db, admin)["approved"]:
-        raise HTTPException(403, "需要平台管理员会话")
-    target = permission_target(db, admin, user_id)
-    before = access_policy(db, target)
-    after = dict(
-        approved=body.approved, allow_upload=body.approved and body.allow_upload
-    )
-    if before != after:
-        db.merge(AccountAccess(user_id=user_id, **after))
+def update_grant(db, actor, uid, body):
+    allowed = managed(db, actor)
+    if (
+        not allowed
+        or not set(body.modules) <= set(allowed)
+        or (body.active is not None and actor.role != "admin")
+    ):
+        raise HTTPException(403, "无权更改该范围")
+    u = db.scalar(select(User).where(User.id == uid).with_for_update())
+    if not u or u.id == actor.id or u.role == "admin":
+        raise HTTPException(403, "不能更改本人或平台管理员")
+    roles = {
+        r.module: r for r in db.scalars(select(UserModuleRole).filter_by(user_id=uid))
+    }
+
+    def snapshot():
+        return dict(
+            active=u.is_active,
+            revision=u.revision,
+            modules={m: roles[m].role if m in roles else "viewer" for m in allowed},
+        )
+
+    before = snapshot()
+    if body.revision != u.revision:
+        raise HTTPException(409, "已被修改，请刷新。当前 " + json.dumps(before))
+    for m, role in body.modules.items():
+        if role not in ("none", "viewer", "contributor", "admin"):
+            raise HTTPException(422, "未知权限")
+        if m not in roles:
+            roles[m] = UserModuleRole(user_id=uid, module=m)
+            db.add(roles[m])
+        roles[m].role = role
+    if body.active is not None:
+        u.is_active = body.active
+    if before != snapshot():
+        u.revision += 1
         db.add(
             AccessChange(
-                actor_id=admin.id,
-                user_id=user_id,
-                operation="access",
+                actor_id=actor.id,
+                user_id=uid,
+                operation="grants",
                 previous=json.dumps(before),
-                updated=json.dumps(after),
+                updated=json.dumps(snapshot()),
             )
         )
-        db.commit()
-    return dict(user_id=user_id, **after)
+    return snapshot()
 
 
-@app.put("/api/v1/admin/users/{user_id}/modules/{module}")
+@app.patch("/api/v1/admin/users/{uid}")
+def grant(uid: str, body: Grant, db: Db, authorization: str | None = Header(None)):
+    result = update_grant(db, authenticate_session(db, authorization), uid, body)
+    db.commit()
+    return result
+
+
+@app.put("/api/v1/admin/users/{uid}/modules/{module}")
 def set_module_role(
-    user_id: str,
+    uid: str,
     module: str,
     body: ModuleRoleBody,
-    authorization: str | None = Header(default=None),
-    db: Db = None,
+    db: Db,
+    authorization: str | None = Header(None),
 ):
-    admin = authenticate_user_or_api_key(db, authorization)
-    if (bearer(authorization) or "").startswith("ak_"):
+    actor = authenticate_user_or_api_key(db, authorization)
+    if bearer(authorization).startswith("ak_"):
         require_scope(authenticate_api_key(db, authorization)[1], module, "admin")
-    if module not in MODULES or "admin" not in module_scopes(db, admin, module):
-        raise HTTPException(403, "需要模块管理员权限")
-    target = permission_target(db, admin, user_id)
-    previous = assigned_role(db, target, module)
-    if previous != body.role:
-        db.add(
-            AccessChange(
-                actor_id=admin.id,
-                user_id=user_id,
-                operation=module,
-                previous=previous,
-                updated=body.role,
-            )
-        )
-    binding = db.scalar(
-        select(UserModuleRole).where(
-            UserModuleRole.user_id == user_id, UserModuleRole.module == module
-        )
+    u = db.get(User, uid, with_for_update=True)
+    if not u:
+        raise HTTPException(404, "用户不存在")
+    result = update_grant(
+        db, actor, uid, Grant(modules={module: body.role}, revision=u.revision)
     )
-    if binding:
-        binding.role = body.role
-    else:
-        binding = UserModuleRole(user_id=user_id, module=module, role=body.role)
-        db.add(binding)
     db.commit()
-    return {
-        "user_id": user_id,
-        "module": module,
-        "role": body.role,
-        "changed_by": admin.id,
-    }
+    return dict(result, role=body.role, module=module, user_id=uid, changed_by=actor.id)
 
 
 @app.get("/api/v1/admin/users")
@@ -1225,31 +1235,67 @@ def users(
     q: str = "",
     limit: int = 20,
     offset: int = 0,
+    active: bool | None = None,
+    role: str = "",
+    module: str = "",
+    targets: bool = False,
 ):
     actor = authenticate_session(db, authorization)
-    modules = [m for m in MODULES if "admin" in module_scopes(db, actor, m)]
-    if not modules and actor.role != "admin":
+    allowed = managed(db, actor)
+    if not allowed:
         raise HTTPException(403, "需要管理员权限")
-
-    def serialize(u):
-        return dict(
-            id=u.id,
-            username=u.username,
-            active=u.is_active,
-            editable=u.is_active and u.id != actor.id and u.role != "admin",
-            modules={m: assigned_role(db, u, m) for m in sorted(modules)},
-            **access_policy(db, u),
-        )
-
-    return paged(
-        db,
+    query = (
         select(User)
-        .where(User.username.icontains(q, autoescape=True))
-        .order_by(User.username),
+        .where(
+            or_(
+                User.username.icontains(q, autoescape=True),
+                User.email.icontains(q, autoescape=True),
+            )
+        )
+        .order_by(User.username)
+    )
+    if active is not None:
+        query = query.where(User.is_active == active)
+    if role:
+        query = query.where(
+            User.id.in_(
+                select(UserModuleRole.user_id).where(
+                    UserModuleRole.role == role,
+                    UserModuleRole.module.in_(
+                        [m for m in allowed if not module or module == m]
+                    ),
+                )
+            )
+        )
+    if targets:
+        return [
+            dict(id=u.id, revision=u.revision)
+            for u in db.scalars(query)
+            if u.id != actor.id and u.role != "admin"
+        ]
+    result = paged(
+        db,
+        query,
         limit,
         offset,
-        serialize,
+        lambda u: dict(
+            id=u.id,
+            username=u.username,
+            email=u.email,
+            active=u.is_active,
+            revision=u.revision,
+            editable=u.id != actor.id and u.role != "admin",
+            modules={m: "admin" if u.role == "admin" else "viewer" for m in allowed},
+        ),
     )
+    rows = {x["id"]: x for x in result["items"]}
+    for r in db.scalars(
+        select(UserModuleRole).where(
+            UserModuleRole.user_id.in_(list(rows)), UserModuleRole.module.in_(allowed)
+        )
+    ):
+        rows[r.user_id]["modules"][r.module] = r.role
+    return result
 
 
 @app.get("/api/v1/polymer/uploads")
@@ -1275,6 +1321,10 @@ def transfers(
         query = query.where(e.module.in_(authorized_modules))
     else:
         u = authenticate_session(db, authorization)
+    if not all_users:
+        query = query.where(
+            e.module.in_([m for m in MODULES if module_scopes(db, u, m)])
+        )
     uploads = request.url.path.endswith("/uploads")
     if uploads:
         authorize_module_read(db, authorization, "polymer")
@@ -1341,6 +1391,9 @@ def transfers(
     return paged(db, query, limit, offset, serialize)
 
 
+from apps.api.modules import feedback
+
+app.include_router(feedback.router(sys.modules[__name__]))
 app.include_router(router(sys.modules[__name__]))
 
 # Declare bearer authorization without letting documentation dependencies

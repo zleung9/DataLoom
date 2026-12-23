@@ -59,4 +59,7 @@ def test_portal_home_is_available(client):
     c, _ = client
     response = c.get("/")
     assert response.status_code == 200
-    assert "Atlas Platform" in response.text
+    assert "<title>DataLoom</title>" in response.text
+    for asset in ("home.js", "home.css", "logo.svg"):
+        assert f"/static/{asset}" in response.text
+        assert c.get(f"/static/{asset}").status_code == 200

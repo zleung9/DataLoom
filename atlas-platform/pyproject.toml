@@ -1,6 +1,6 @@
 [project]
 name = "atlas-platform"
-version = "0.1.0"
+version = "0.5.1"
 description = "Unified Atlas platform with built-in identity, API keys and transfer audit"
 requires-python = ">=3.11"
 dependencies = [

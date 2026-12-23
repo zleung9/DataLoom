@@ -50,15 +50,7 @@ def issue(auth, scopes):
 
 _, admin = account()
 uid, viewer = account()
-assert not req("auth/me", viewer).json()["approved"]
-req("bench/matrix", viewer, 403)
-req(
-    "admin/users/" + uid + "/access",
-    admin,
-    200,
-    "put",
-    json=dict(approved=True, allow_upload=True),
-)
+assert set(req('auth/me',viewer).json()['modules'].values())=={'contributor'}
 for module in ("bench", "polymer"):
     req(
         "admin/users/" + uid + "/modules/" + module,
@@ -234,7 +226,7 @@ if app.PolymerEngine.url.database == sys.argv[1] + "_polymer":
     batch_path = "polymer/batches"
     d = get("polymer/datasets/archive-documentation")
     _, contributor = issue(viewer, ["polymer:upload"])
-    _, publisher = issue(admin, ["polymer:upload"])
+    _, publisher = issue(admin, ["polymer:admin"])
 
     def stage(name, content):
         r = req(
@@ -261,13 +253,15 @@ if app.PolymerEngine.url.database == sys.argv[1] + "_polymer":
         req(batch_path, contributor, 201, "post", json=body).json()["id"]
         for i in range(2)
     ]
-    assert get(batch_path + "?dataset_id=" + d["id"])["total"] == 2
-    publish = [batch_path + "/" + bid + "/publish" for bid in ids]
-    req(publish[0], contributor, 403, "post")
-    req(publish[0], admin, 401, "post")
+    for bid in ids:
+        req(batch_path+'/'+bid+'/publish',publisher,409,'post')
+        req('uploads/'+bid+'/submit?revision=1',contributor,200,'post')
+    publish=['uploads/'+bid+'/publish?revision=2' for bid in ids]
+    req(publish[0],contributor,403,'post')
+    req(publish[0],admin,401,'post')
     for i in range(2):
-        assert req(publish[0], publisher, 200, "post").json()["version"] == "2"
-    req(publish[1], publisher, 409, "post")
+        assert req(publish[0],publisher,200,'post').json()['result']['version']=='2'
+    req(publish[1],publisher,409,'post')
     req(batch_path, contributor, 409, "post", json=dict(body, base_version="2"))
     base = "polymer/datasets/archive-documentation"
     assert get(base + "/files?version=1")["total"] == 4

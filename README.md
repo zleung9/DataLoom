@@ -1,12 +1,13 @@
 # DataLoom
 
-Atlas Platform 0.3.1 统一管理 Polymer、Literature 和 Bench 的科研数据、文件传输与发布审核。
+DataLoom 0.5.1 统一管理 Polymer、Literature 和 Bench 的科研数据、文件传输与发布审核。
 
 - [项目和本地运行说明](atlas-platform/README.md)
 - [数据传输与示例](atlas-platform/TRANSFER.md)
 - [个人密钥与 HTTPS 配置](atlas-platform/KEYS.md)
+- [反馈中心与 GitHub App 配置](atlas-platform/FEEDBACK.md)
 
-本次公开快照基于本地提交 `df12011`。运行项目命令前请进入 `atlas-platform/`。仓库不包含生产数据、内部部署记录、密钥或旧平台归档。默认 Docker 构建依赖已有的 `atlas-poly:sso` 基础镜像。
+运行项目命令前请进入 `atlas-platform/`。仓库不包含生产数据、内部部署记录、密钥或旧平台归档。默认 Docker 构建依赖已有的 `atlas-poly:sso` 基础镜像。
 
 ## 旧平台迁移配置
 

@@ -75,9 +75,9 @@ def test_roles_transfers(client):
     uid, h, _ = account(c, "reader")
     assert (
         c.put(
-            f"/api/v1/admin/users/{uid}/access",
+            f"/api/v1/admin/users/{uid}/modules/polymer",
             headers=admin,
-            json=dict(approved=True, allow_upload=True),
+            json=dict(role="viewer"),
         ).status_code
         == 200
     )
@@ -126,75 +126,29 @@ def test_access_lifecycle(client):
     uid, user, _ = account(c, "applicant")
     prefix = "/api/v1/admin/users/"
     path = prefix + uid + "/access"
-    policy = dict(approved=True, allow_upload=False)
     me = lambda: c.get("/api/v1/auth/me", headers=user).json()
-    assert not me()["approved"] and set(me()["modules"].values()) == {"none"}
-    assert c.get("/api/v1/bench/matrix", headers=user).status_code == 403
-    issue(c, user, "bench:read", 403)
-    assert c.put(path, json=policy, headers=user).status_code == 403
+    assert set(me()["modules"].values()) == {"contributor"}
+    assert c.put(path, json={}, headers=admin).status_code in (404, 405)
+    _, key = issue(c, user, "bench:read")
+    patch = lambda target, actor, **kw: c.patch(prefix + target, json=kw, headers=actor)
+    assert patch(aid, admin, revision=1, active=False).status_code == 403
+    assert patch(uid, user, revision=1, modules={"bench": "admin"}).status_code == 403
     assert (
-        c.put(prefix + aid + "/access", json=policy, headers=admin).status_code == 403
-    )
-    assert c.put(path, json=policy, headers=admin).status_code == 200
-    assert me()["approved"] and not me()["allow_upload"]
-    assert (
-        c.put(
-            prefix + uid + "/modules/polymer", headers=admin, json={"role": "admin"}
+        patch(
+            uid,
+            admin,
+            revision=1,
+            modules={"bench": "none", "polymer": "viewer", "literature": "admin"},
         ).status_code
         == 200
     )
+    assert patch(uid, admin, revision=1, active=False).status_code == 409
     issue(c, user, "polymer:upload", 403)
-    assert (
-        c.put(
-            path, json=dict(approved=True, allow_upload=True), headers=user
-        ).status_code
-        == 403
-    )
-    assert (
-        c.put(
-            prefix + aid + "/modules/polymer", headers=user, json={"role": "none"}
-        ).status_code
-        == 403
-    )
-    _, key = issue(c, user, "polymer:admin")
-
-    def send():
-        return c.post(
-            "/api/v1/data/polymer/dataset/sample",
-            headers=key,
-            files={"file": ("test.txt", b"sample")},
-        ).status_code
-
-    assert send() == 403
-    assert (
-        c.put(
-            path, headers=admin, json=dict(approved=True, allow_upload=True)
-        ).status_code
-        == 200
-    )
-    assert send() == 201
-    assert c.put(path, headers=admin, json=policy).status_code == 200
-    assert send() == 403
-    assert (
-        c.put(
-            prefix + uid + "/modules/polymer", headers=admin, json={"role": "none"}
-        ).status_code
-        == 200
-    )
-    assert c.get("/api/v1/polymer/datasets", headers=key).status_code == 403
-    _, key2 = issue(c, user, "bench:read")
-    assert (
-        c.put(
-            path, headers=admin, json=dict(approved=False, allow_upload=False)
-        ).status_code
-        == 200
-    )
-    assert c.get("/api/v1/bench/matrix", headers=key2).status_code == 403
-    assert c.get("/api/v1/bench/matrix", headers=user).status_code == 403
-    with a.SessionLocal() as db:
-        assert (
-            db.query(a.AccessChange).filter_by(user_id=uid, actor_id=aid).count() == 6
-        )
+    assert c.get("/api/v1/bench/matrix", headers=key).status_code == 403
+    assert patch(uid, admin, revision=2, active=False).status_code == 200
+    assert c.get("/api/v1/auth/me", headers=user).status_code == 403
+    assert patch(uid, admin, revision=3, active=True).status_code == 200
+    assert me()["modules"]["bench"] == "none"
 
 
 def test_batch_paths():
@@ -269,6 +223,9 @@ def test_first_read_and_tamper_checks(client, tmp_path, monkeypatch):
             a.text(
                 "create table atlas_literature.files(id text primary key,paper_id text,object_key text,media_type text,sha256 text,size integer default 0)"
             )
+        )
+        db.execute(
+            a.text("create view atlas_literature.live_files as select * from files")
         )
         for fid, name, media in [
             ("md", "article.md", "text/markdown"),

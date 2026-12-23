@@ -1,5 +1,7 @@
 """Immutable managed objects and explicitly allowlisted read-only sources."""
 
+import json
+
 import hashlib
 import os
 import sqlite3
@@ -163,6 +165,17 @@ def bench_media(api, db, h):
         text("select * from atlas_bench.media where id=:h"), dict(h=h)
     ).first()
     if row:
+        if not db.scalar(
+            text(
+                "select 1 from atlas_bench.live_questions where assets @> cast(:a as jsonb) limit 1"
+            ),
+            dict(
+                a=json.dumps(
+                    ["/media/" + h + (".png" if row.mime == "image/png" else ".jpg")]
+                )
+            ),
+        ):
+            raise HTTPException(404, "题图不存在")
         path = safe(api.STORAGE_ROOT, "incoming/" + row.file_id)
         inspect(path, h, row.size)
         return row.mime, path

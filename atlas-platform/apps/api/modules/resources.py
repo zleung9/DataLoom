@@ -124,9 +124,11 @@ def router(api):
         tag: str = "",
         status: str = "",
         sort: str = "",
+        purpose: str = "",
+        formats: bool = False,
         s=poly,
     ):
-        return s.datasets(q, limit, offset, category, tag, status, sort)
+        return s.datasets(q, limit, offset, category, tag, status, sort, purpose, formats)
 
     @r.get("/polymer/datasets/{dataset_id}")
     def dataset(dataset_id: str, s=poly):
