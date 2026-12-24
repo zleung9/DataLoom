@@ -1,12 +1,19 @@
 """PostgreSQL queue. Row locks release on worker loss; ZIPs are atomically replaced."""
 
-import json, time, re, zipfile, shutil, hashlib, io
+import hashlib
+import io
+import json
+import re
+import shutil
+import zipfile
+
 from fastapi import HTTPException
 from sqlalchemy import text
+
 from apps.api import main as api
-from apps.api.modules import jobs, batches, publication
+from apps.api.modules import batches, jobs, publication
 from apps.api.modules.common import one
-from apps.api.modules.ingest import require, obj
+from apps.api.modules.ingest import obj, require
 from apps.api.services import storage
 
 
@@ -270,19 +277,33 @@ def cleanup():
 
 
 if __name__ == "__main__":
-    from threading import Thread
-    from apps.worker.feedback import loop, enabled
+    import signal
+    from threading import Event, Thread
 
-    print("DataLoom worker", api.app.version, "GitHub enabled", enabled(), flush=True)
-    Thread(target=loop, args=(api.SessionLocal,), daemon=True).start()
-    while True:
+    from apps.worker.feedback import enabled, loop
+
+    print(
+        "DataLoom worker",
+        api.app.version,
+        api.REVISION,
+        "GitHub enabled",
+        enabled(),
+        flush=True,
+    )
+    stop = Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    feedback = Thread(target=loop, args=(api.SessionLocal, stop))
+    feedback.start()
+    while not stop.is_set():
         try:
             publication.reconcile(api)
             with api.SessionLocal.begin() as db:
                 publication.once(api, db)
             cleanup()
             if not once():
-                time.sleep(2)
+                stop.wait(2)
         except Exception as exc:
             print("queue", type(exc).__name__, flush=True)
-            time.sleep(10)
+            stop.wait(10)
+    feedback.join()

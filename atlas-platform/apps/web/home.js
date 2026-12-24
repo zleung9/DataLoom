@@ -102,7 +102,9 @@ function mountShell() {
   app.innerHTML = `<div class="loom"><div id="veil"></div><aside id="side">${brand}<div class="label">工作空间</div>${nav("overview", "home", "Overview")}
  ${allowed.map((m) => nav(m, resources[m].icon, resources[m].en) + (m === "polymer" ? sub : "")).join("")}
  <div class="label">管理</div>${nav("mine","paper","My resources") + (Object.values(state.user.modules).includes("admin") ? nav("review","book","Review") + nav("users","settings","Users") : "") + nav("center", "transfers", "Transfers") + nav("keys", "keys", "API Keys")}${nav("feedback", "feedback", "Feedback")}${nav("account", "settings", "Settings")}
- <div class="bottom"><a class="nav" href="/docs">${icon("book")}API 文档 ${icon("out")}</a></div></aside></div>
+ <div class="bottom">
+ <a class="nav" href="https://github.com/zleung9/DataLoom" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="在 GitHub 打开 DataLoom 仓库"><img src="/static/vendor/octicons/mark-github-16.svg" width="18" height="18" alt="">GitHub ${icon("out")}</a>
+ <a class="nav" href="/docs">${icon("book")}API 文档 ${icon("out")}</a></div></aside></div>
  <div class="workspace"><div class="loom"><header class="top"><div class="flex crumb"><button class="mobile" aria-label="展开导航" aria-controls="side" aria-expanded="false">${icon("menu")}</button><span>工作空间　/</span>${labels[parts[0]] || "页面不存在"}</div>
  <div class="flex"><a class="fbnew" href="#/feedback/new?${feedbackContext()}">提反馈</a><a id="fbcount" hidden></a><div class="uploader"><button class="flex action" aria-controls="uploads" aria-expanded="false">${icon("plus")}上传${icon("down")}</button><div class="menu" id="uploads" hidden>${uploads || '<a href="#/account">暂无上传权限，查看账户授权</a>'}</div></div>
  <div class="uploader"><button class="avatar" aria-label="账户菜单" title="${user}" aria-controls="profile" aria-expanded="false">${esc(state.user.username[0].toUpperCase())}</button><div class="menu" id="profile" hidden><strong>${user}</strong>${link("account", "账户设置")}<button id="logout">退出登录</button></div></div></div></header></div>

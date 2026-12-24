@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>API 文档 · DataLoom</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/vendor/swagger-ui/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc">
+  <link rel="stylesheet" href="/static/docs.css?v=__VERSION__">
+  <script defer src="/static/vendor/swagger-ui/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+"></script>
+  <script defer src="/static/docs.js?v=__VERSION__"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="bar">
+      <a class="brand" href="/"><img src="/static/logo.svg" alt="" width="32">DataLoom<span>开发者文档</span></a>
+      <a href="https://github.com/zleung9/DataLoom/releases" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">更新日志 ↗</a>
+      <a class="github" href="https://github.com/zleung9/DataLoom" aria-label="在 GitHub 打开 DataLoom 仓库" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img src="/static/vendor/octicons/mark-github-16.svg" width="18" alt="">GitHub</a>
+    </div>
+  </header>
+  <div class="layout">
+    <aside>
+      <h2>功能分类</h2>
+      <nav aria-label="按功能筛选"></nav>
+      <p>目录查询可使用登录会话或相应模块的读取密钥。上传和下载文件需要对应的传输权限。</p>
+      <a href="/openapi.json">查看 OpenAPI 定义 ↗</a>
+    </aside>
+    <main>
+      <div class="title"><h1>API 文档</h1><span id="version"></span></div>
+      <p>按任务查找接口，展开查看调用步骤和访问要求。可在调试窗口查看模型、响应示例并发送请求。</p>
+      <div class="find">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input type="search" placeholder="搜索功能、方法、路径或参数" aria-label="搜索接口" autocomplete="off" aria-keyshortcuts="/">
+        <button id="clear" hidden>清空</button><kbd>/</kbd>
+      </div>
+      <div class="shortcuts">常用查询<button>下载文献</button><button>断点续传</button><button>批准公开稿</button></div>
+      <select id="category" aria-label="按功能筛选"></select>
+      <section class="guides" aria-labelledby="guide-title">
+        <h2 id="guide-title">分步指南</h2>
+        <details id="literature">
+          <summary>检索文献并下载</summary>
+          <ol>
+            <li>使用登录会话或 <code>literature:read</code> 密钥。<a data-api="GET /api/v1/literature/papers">检索文献</a>时填入 <code>q=示例薄膜</code>，从 <code>items</code> 中选中目标记录，记下它的 <code>id</code> 作为 <code>paper_id</code>。列表为空时缩短关键词或改用 DOI。</li>
+            <li>沿用读取身份，填入上一步的 <code>paper_id</code>，<a data-api="GET /api/v1/literature/papers/{paper_id}/files">列出附件</a>。选择 <code>available=true</code> 的一项，用它的 <code>id</code> 作为 <code>file_id</code>。没有可用附件时，请先核对题录或联系维护者。</li>
+            <li>切换到 <code>literature:download</code> 密钥，带上两个编号<a data-api="GET /api/v1/literature/papers/{paper_id}/download/{file_id}">下载文献附件</a>。完整请求返回 200 和文件内容，核对字节数与附件的 <code>size</code>。403 时检查下载范围，404 时刷新附件清单。</li>
+          </ol>
+        </details>
+        <details id="upload">
+          <summary>上传资源并申请审核</summary>
+          <ol>
+            <li>以下步骤均使用作者的 <code>polymer:upload</code> 密钥。准备一个小表格 <code>demo.csv</code>，计算字节数和 SHA-256 摘要，替换示例变量。<a data-api="POST /api/v1/uploads">创建上传任务</a>时在 <code>Idempotency-Key</code> 请求头填写本次任务的唯一标识。网络中断时用同一标识和原清单重试。成功后记下 <code>id</code> 和 <code>spec.files[0].file_id</code>，分别作为 <code>jid</code> 和 <code>fid</code>。
+              <pre tabindex="0">{
+  "module": "polymer",
+  "metadata": {"name": "示例薄膜", "category": "结构化", "description": "合成示例数据"},
+  "files": [{"path": "demo.csv", "size": $BYTES, "sha256": "$SHA256"}]
+}</pre>
+            </li>
+            <li>用 <code>jid</code> <a data-api="GET /api/v1/uploads/{jid}">查询进度</a>，以 <code>spec.files[0].received</code> 为起点和 <code>Upload-Offset</code> 请求头的值。带上两个编号<a data-api="PATCH /api/v1/uploads/{jid}/files/{fid}">上传二进制分片</a>，每片最多 8 MiB。确认 <code>received</code> 递增直到等于文件大小。409 或断线时重新查询，按服务器偏移续传。</li>
+            <li>用相同 <code>jid</code> 调用<a data-api="POST /api/v1/uploads/{jid}/{action}">任务操作</a>，<code>action</code> 填 <code>validate</code>。检查 <code>state=draft</code> 并记下 <code>revision</code>。此时只有私人草稿。422 时检查格式、清单和摘要。</li>
+            <li>用作者密钥再次调用该操作，填 <code>action=submit</code>，查询参数 <code>revision</code> 用上一步的版本号。409 时先查最新状态和版本。<code>state=review</code> 表示已申请，审核通过后才会变为 <code>published</code>。</li>
+          </ol>
+        </details>
+        <details id="feedback">
+          <summary>提交反馈并跟踪 Issue</summary>
+          <ol>
+            <li>登录后用会话<a data-api="POST /api/v1/feedback">提交反馈</a>。把 <code>$NONCE</code> 替换为新生成的 UUID，重试同一次请求时保持不变。成功后记下返回的 <code>id</code>。422 时检查类别和模块取值。
+              <pre tabindex="0">{
+  "nonce": "$NONCE", "title": "希望保留筛选条件",
+  "description": "从详情返回列表后筛选项被清空。",
+  "category": "体验优化", "module": "文献库"
+}</pre>
+            </li>
+            <li>使用提交者会话和返回的 <code>id</code> <a data-api="GET /api/v1/feedback/{id}">查看反馈详情</a>。检查 <code>status</code> 和 <code>events</code>。404 时核对编号与登录账户。账户、安全、隐私和保密问题仅在站内处理。</li>
+            <li>继续用本人会话按原编号查看详情。仅平台管理员批准独立脱敏稿后，后台才会异步创建 GitHub Issue。<code>sync</code> 为“待同步”时稍后再查，“已关联”时通过 <code>url</code> 查看公开条目，<code>remote</code> 表示远端状态。同步失败或需核对时联系管理员，避免重复提交。</li>
+          </ol>
+        </details>
+      </section>
+      <p id="hits" role="status">正在加载接口定义…</p>
+      <div id="results"></div>
+      <noscript>请启用 JavaScript 或直接查看 <a href="/openapi.json">OpenAPI 定义</a>。</noscript>
+    </main>
+  </div>
+  <dialog id="debug" aria-labelledby="debug-title">
+    <div class="debug-bar"><h2 id="debug-title">接口调试</h2><button autofocus>关闭调试</button></div>
+    <p>Authorize 中按访问要求选择一种凭据，只填令牌本身。Try it out 可编辑参数，Execute 会向当前站点发送真实请求。请勿分享含凭据的响应或命令。</p>
+    <div id="swagger"></div>
+  </dialog>
+</body>
+</html>

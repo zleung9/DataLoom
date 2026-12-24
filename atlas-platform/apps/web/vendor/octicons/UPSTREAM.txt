@@ -1,0 +1,2 @@
+https://registry.npmjs.org/@primer/octicons/-/octicons-19.44.0.tgz
+sha512-QkvD8hhD3/9NW2PazZe1zUAjnsO0HjYriofbShIKwnzZ8s/XOeKn1RsEU9h1zIqxqUx+0rGsVTOBuzxpRgcc9w==

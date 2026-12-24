@@ -1,0 +1,4 @@
+https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.36.0.tgz
+sha512-Lt6/Kb0gXmLdiabLhvso4VdJP9V7qJWB0zh0gzeXUV3+CMOTzMmvpJRSXN7EAjfwixwmoi9ezDbLHiexC7lA9A==
+Only whitespace changed in swagger-ui-bundle.js.LICENSE.txt (four trailing spaces removed).
+Original license SHA-256 37eb6e7e59aed57b2c1acf076574b818ea07b74265717e0bd67b59e0baf9abbb

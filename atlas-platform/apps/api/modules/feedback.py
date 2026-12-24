@@ -1,12 +1,13 @@
 import json
 import os
 import re
+import time
 import unicodedata
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 
 REPO = 1506950902
@@ -82,15 +83,25 @@ def sql(db, statement, **kw):
     return db.execute(text(statement), kw)
 
 
+INTERNAL_ONLY = re.compile(
+    r"[账帐帳][户戶号號]|安全|保密|机密|漏洞|泄露|泄漏|泄密|隐私|密码|凭据|私钥|密钥|令牌|"
+    r"security|confidential|vulnerabilit|privacy|password|passphrase|credential|account",
+    re.IGNORECASE,
+)
+
+
+def sensitive(value):
+    normalized = unicodedata.normalize("NFKC", value)
+    return INTERNAL_ONLY.search("".join(
+        c for c in normalized if not c.isspace() and unicodedata.category(c) != "Cf"
+    ))
+
+
 def private(f):
     return (
         f["category"] == "账户问题"
         or f["module"] == "账户"
-        or re.search(
-            r"安全|保密|机密|漏洞|泄露|隐私|密码|凭据|security|confidential|vulnerability",
-            " ".join(f[k] for k in ["title", "description", "expected", "steps"]),
-            re.IGNORECASE,
-        )
+        or any(sensitive(f[k]) for k in ("title", "description", "expected", "steps"))
     )
 
 
@@ -98,7 +109,9 @@ def public(d, marker):
     d = Draft.model_validate(d).model_dump()
     raw = unicodedata.normalize("NFKC", "\n".join(d.values()))
     check(
-        not re.search(
+        not sensitive(raw)
+        and not re.search(
+            r"手机号|身份证|电话号|住址|员工号|学号|邮箱|反馈编号|javascript:|data:|mailto:|file:|ftp:|"
             r"[@<>/\\#\[\]{}\x00-\x09\x0b-\x1f]|https?:|[a-zA-Z0-9][.。][a-zA-Z0-9]|::|localhost|\d{7}|[a-zA-Z0-9_=-]{24}|gh[pousr]_|ak_|sk-|github_pat|bearer|token|secret|api[ _-]?key|pass(word|phrase)|private key|username|internal|confidential|\bF-\d+|日志|内网|密钥|令牌|密码|账户|账号|邮箱|用户[名号]|姓名|机密|保密|未公开|研究数据|附件|样本编号|实验数据|漏洞|安全|隐私",
             raw,
             re.IGNORECASE,
@@ -150,7 +163,8 @@ JOIN = """ from feedback f left join feedback_github_jobs j on j.id=f.job_id
 SYNC = """case when j.id is null then '未提交' when j.phase='check' or (j.phase='sending' and j.lease_until<now()) then '需核对' when j.error is not null then '同步失败' when j.issue_id is null then '待同步' else '已关联' end"""
 UNREAD = """exists(select from feedback_events e where e.fid=f.id and e.id>coalesce(r.cursor_id,0) and e.actor is distinct from :uid and (:admin or not e.internal))"""
 FIELDS = (
-    "f.id,f.title,f.category,f.module,f.status,f.updated_at,f.review,j.url,j.remote,j.reason,j.synced_at,"
+    "f.id,f.title,f.category,f.module,f.status,f.updated_at,f.review,"
+    "case when j.issue_id is not null then j.url end as url,j.remote,j.reason,j.synced_at,"
     + SYNC
     + " as sync,"
     + UNREAD
@@ -301,7 +315,10 @@ def router(api):
     def detail(id: int, ctx=Depends(auth)):
         db, uid, admin = ctx
         fetch(ctx, id)
-        fields = FIELDS + ",f.description,f.steps,f.expected,f.page_type"
+        fields = (
+            FIELDS + ",f.description,f.steps,f.expected,f.page_type,"
+            "(j.issue_id is null and j.due is not null) as watch"
+        )
         if admin:
             fields += ",f.priority,f.version,f.draft,f.marker,f.merged_into,j.phase,j.error,j.number,j.marker as code,j.due"
         f = dict(
@@ -320,8 +337,14 @@ def router(api):
                 enabled=enabled(),
                 restricted=bool(private(f)),
                 repo=NAME,
-                preview=public(f["draft"], f["marker"]) if f["draft"] else None,
+                preview=None,
             )
+            if f["draft"] and not f["restricted"]:
+                try:
+                    f["preview"] = public(f["draft"], f["marker"])
+                except (HTTPException, ValidationError):
+                    # Historical drafts may no longer pass the current checks.
+                    f["preview_invalid"] = True
         f["events"] = (
             sql(
                 db,
@@ -398,6 +421,11 @@ def router(api):
             check(m, "请填写说明", 422)
         if k in ("保存", "批准", "关联"):
             check(
+                sql(db, "select id from users where id=:uid and role='admin' "
+                    "and is_active and not must_change_passphrase for share", uid=uid).scalar(),
+                "仅启用的平台管理员可操作", 403,
+            )
+            check(
                 not private(f) and active and not job and s != "待补充",
                 "此反馈仅可站内处理或已有任务",
             )
@@ -414,9 +442,11 @@ def router(api):
         elif k in ("批准", "关联"):
             check(enabled(), "GitHub 外发已暂停", 503)
             if k == "批准":
-                check(f["draft"] and b.draft and b.draft.model_dump() == f["draft"])
+                check(not t and not m, "批准时只能提交当前公开预览", 422)
+                check(f["draft"] and b.draft and b.draft.model_dump() == f["draft"],
+                      "公开稿已变化，请刷新并重新预览")
                 snapshot = public(f["draft"], f["marker"])
-                a = event(db, f, uid, "批准", "已采纳，等待同步", "已采纳")
+                a = event(db, f, uid, "批准", "已批准，正在创建 Issue", "已采纳")
                 j = sql(
                     db,
                     """insert into feedback_github_jobs(repo,source,approval,approver,snapshot,draft_version,marker,phase)
@@ -439,13 +469,15 @@ def router(api):
                     n=t,
                 ).scalar()
                 event(db, f, uid, k, "关联 GitHub Issue，等待核验", "已采纳")
-                event(db, f, uid, "关联编号", str(t), internal=True)
+                event(db, f, uid, "关联编号", str(t), "已采纳", internal=True)
             sql(
                 db,
                 "update feedback set job_id=:j,review=merged_into is null and coalesce((select remote='closed' from feedback_github_jobs where id=:j),false) where id=:id or merged_into=:id",
                 j=j,
                 id=id,
             )
+            # Delivered only on commit. The durable job remains authoritative.
+            sql(db, "select pg_notify('feedback_jobs', cast(:j as text))", j=j)
         elif k in ("核对", "撤销"):
             check(job and not f["merged_into"])
             row = (
@@ -478,6 +510,7 @@ def router(api):
                     "update feedback_github_jobs set due=case when error is null then now() else coalesce(due,now()) end,attempts=0 where id=:j",
                     j=job,
                 )
+                sql(db, "select pg_notify('feedback_jobs', cast(:j as text))", j=job)
             event(db, f, uid, k, "任务" + k, internal=k != "撤销")
         elif k == "优先级":
             check(m in ("低", "普通", "高", "紧急"), "优先级无效", 422)
@@ -512,6 +545,7 @@ def router(api):
                 )
             if k == "合并":
                 main = fetch(ctx, t, True)
+                check(bool(private(main)) == bool(private(f)), "仅限站内的反馈不能与可公开反馈合并")
                 check(
                     t != id
                     and not main["merged_into"]
@@ -547,6 +581,8 @@ def router(api):
             event(db, f, uid, k, m, new)
             sql(db, "update feedback set review=false where id=:id", id=id)
         db.commit()
+        if k == "批准":
+            print("feedback", j, "create", "approved", time.time_ns(), flush=True)
         return {"id": id}
 
     return r

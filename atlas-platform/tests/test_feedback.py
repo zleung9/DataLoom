@@ -42,6 +42,7 @@ class Fake(GitHub):
         self.posts = 0
 
     def prepare(self):
+        self.app_id = 10
         if self.mode == "limit":
             raise Failure("限流", 90, True)
         if self.mode == "denied":
@@ -58,6 +59,7 @@ class Fake(GitHub):
                     number=n,
                     html_url="https://github.com/zleung9/DataLoom/issues/" + str(n),
                     state="open",
+                    performed_via_github_app={"id": self.app_id},
                     **data,
                 )
             )
@@ -269,12 +271,17 @@ def test_workflow(monkeypatch, tmp_path):
     assert gh.posts == 2 and get(i)["number"] == 2
 
 
-def test_installation_transport(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "granted", [{"issues": "write"}, {"issues": "write", "metadata": "read"}]
+)
+def test_installation_transport(tmp_path, monkeypatch, granted):
     import io
     import json
     from urllib.error import HTTPError
-    from cryptography.hazmat.primitives.asymmetric import rsa
+
     from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
     import apps.worker.feedback as worker
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -297,19 +304,42 @@ def test_installation_transport(tmp_path, monkeypatch):
     class Transport:
         def open(self, req, timeout):
             path = req.full_url.removeprefix("https://api.github.com")
-            if path.endswith("/installation"):
+            if path == "/app":
+                assert req.get_header("Authorization").count(".") == 2
+                obj = {"id": 10, "slug": "feedback-test"}
+            elif path.endswith("/installation"):
                 assert req.get_header("Authorization").count(".") == 2
                 obj = {
                     "id": 20,
+                    "app_id": 10,
+                    "app_slug": "feedback-test",
+                    "suspended_at": None,
                     "repository_selection": "selected",
-                    "permissions": {"issues": "write"},
+                    "permissions": {"issues": "write", "metadata": "read"},
                 }
+            elif path == "/app/installations?per_page=2":
+                assert req.get_header("Authorization").count(".") == 2
+                obj = [{"id": 20, "app_id": 10}]
+            elif path == "/installation/repositories?per_page=2":
+                assert req.get_header("Authorization") == "Bearer probe"
+                obj = {
+                    "total_count": 1,
+                    "repositories": [{"id": worker.REPO, "full_name": worker.NAME}],
+                }
+            elif path == "/app/installations/20/access_tokens" and json.loads(
+                req.data
+            ) == {"permissions": {"issues": "read"}}:
+                assert req.get_header("Authorization").count(".") == 2
+                obj = {"token": "probe"}
             elif path == "/app/installations/20/access_tokens":
                 assert json.loads(req.data) == {
                     "repository_ids": [worker.REPO],
                     "permissions": {"issues": "write"},
                 }
-                obj = {"token": "fake"}
+                obj = {
+                    "token": "fake",
+                    "permissions": granted,
+                }
             else:
                 assert req.get_header("Authorization") == "Bearer fake"
                 if path.endswith("/issues"):
@@ -332,7 +362,9 @@ def test_installation_transport(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "build_opener", lambda *_: Transport())
     gh = GitHub()
     gh.prepare()
+    assert gh.run({"phase": "poll", "number": 4, "etag": "abc"}) == (None, "abc")
     with pytest.raises(Failure) as err:
         gh.run({"phase": "create", "snapshot": {"title": "demo", "body": "demo"}})
     assert err.value.delay >= 130 and err.value.rejected
-    assert gh.run({"phase": "poll", "number": 4, "etag": "abc"}) == (None, "abc")
+    with pytest.raises(Failure, match="限流"):
+        gh.run({"phase": "poll", "number": 4, "etag": "abc"})

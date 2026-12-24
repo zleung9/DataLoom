@@ -1,0 +1,125 @@
+:root {
+  --ink: #163c39;
+  --sub: #496965;
+  --line: #dce8e4;
+  --green: #006b59;
+  --pale: #e2f5ed;
+  color: var(--ink);
+  background: #fbfdfc;
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body, h1, h2, p { margin: 0; }
+button, input, select { color: inherit; font: inherit; }
+button, summary, select { cursor: pointer; }
+.layout button, .debug-bar button { background: none; border: 0; padding: 0; color: var(--green); }
+a { color: var(--green); text-underline-offset: 3px; }
+a:hover, .shortcuts button:hover { text-decoration: underline; }
+:focus-visible, #swagger :focus-visible { outline: 3px solid #148b76; outline-offset: 2px; }
+.mast { background: white; border-bottom: 1px solid var(--line); }
+.bar, .layout { max-width: 1260px; margin: auto; padding: 0 36px; }
+.bar, .bar a, .title, .find, .shortcuts, .actions, .debug-bar { display: flex; align-items: center; gap: 14px; }
+.bar { min-height: 76px; font-weight: 580; gap: 24px; }
+.bar a { color: var(--ink); text-decoration: none; font-size: 14px; gap: 8px; }
+.bar a:hover { color: var(--green); }
+.bar .brand { margin-right: auto; font-size: 22px; font-weight: 740; letter-spacing: -.6px; }
+.brand span { margin-left: 10px; padding-left: 18px; border-left: 1px solid var(--line); font-size: 15px; font-weight: 500; letter-spacing: 0; }
+.github { border: 1px solid var(--line); padding: 7px 13px; border-radius: 9px; }
+.layout { display: grid; grid-template-columns: 231px minmax(0, 1fr); gap: 60px; padding-block: 34px 72px; }
+aside { position: sticky; top: 18px; align-self: start; max-height: calc(100vh - 36px); overflow-y: auto; padding: 6px; }
+aside h2, aside p, aside a { margin: 0 11px 12px; color: var(--sub); font-size: 13px; }
+aside p { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; line-height: 1.85; }
+.layout nav button { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 10px 11px; border-radius: 8px; font-size: 14px; color: #395552; }
+.layout nav button:hover { background: #eff6f2; }
+.layout nav button[aria-pressed=true] { background: var(--pale); color: var(--green); font-weight: 660; }
+small { font-size: 13px; font-weight: 450; color: var(--sub); font-variant-numeric: tabular-nums; }
+#category { display: none; }
+h1 { font-size: 30px; letter-spacing: -.8px; line-height: 1.45; }
+h2 { font-size: 20px; font-weight: 660; }
+h2 small { margin-left: 12px; }
+.title span, .method { background: var(--pale); border-radius: 5px; color: var(--green); padding: 3px 9px; font-size: 12px; }
+.layout p, #debug > p { color: var(--sub); font-size: 14px; margin-top: 5px; }
+.find { margin: 20px 0 8px; background: white; border: 1px solid #bfd6cf; border-radius: 11px; padding: 0 15px; color: var(--sub); }
+.find:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px #ceece3; }
+.find input { flex: 1; min-width: 0; background: none; border: none; padding: 12px 0; outline: none; color: var(--ink); }
+.find kbd { border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+.find input::-webkit-search-cancel-button { display: none; }
+.shortcuts, .actions { flex-wrap: wrap; font-size: 13px; color: var(--sub); }
+.shortcuts button { padding: 3px 0; }
+.guides { margin: 22px 0; display: grid; grid-template-columns: auto repeat(3, auto); align-items: baseline; gap: 10px; font-size: 14px; }
+.guides h2 { font-size: 14px; }
+.guides summary { color: var(--green); }
+.guides:has([open]) { display: block; }
+.guides:has([open]) details { margin-top: 10px; }
+.guides ol { padding-left: 24px; margin: 8px 0; overflow-wrap: anywhere; }
+.guides li { margin-bottom: 8px; line-height: 1.85; }
+.guides pre { overflow: auto; border-radius: 8px; padding: 16px; background: #153937; color: #f2fff8; font-size: 13px; }
+#hits:not(:empty) { margin: 24px 0; color: var(--green); }
+.group { margin-top: 26px; }
+.box { margin-top: 13px; background: white; border: 1px solid var(--line); border-radius: 12px; }
+.box details { scroll-margin-top: 22px; }
+.box details:not([hidden]) ~ details { border-top: 1px solid var(--line); }
+.box summary { display: grid; align-items: center; grid-template-columns: 60px minmax(150px, 1fr) minmax(0, 1.7fr) 12px; list-style: none; gap: 14px; padding: 15px 18px; }
+.box summary::-webkit-details-marker { display: none; }
+.box summary::after { content: ""; width: 7px; height: 7px; border: solid #456962; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.box details[open] summary::after { transform: rotate(225deg); }
+.box details[open], .box summary:hover { background: #f3faf7; border-radius: 10px; }
+.box strong { font-weight: 600; }
+.layout code, .method { font: 13px/1.6 ui-monospace, Menlo, monospace; color: #395956; overflow-wrap: anywhere; }
+.method { font-size: 12px; text-align: center; font-weight: 700; padding-inline: 4px; color: #04624e; }
+.post { background: #e5edff; color: #214e94; }
+.put, .patch { background: #fff0d6; color: #874d00; }
+.delete { background: #ffe7e7; color: #9e2830; }
+.detail { padding: 0 36px 18px 92px; overflow-wrap: anywhere; }
+.detail b { margin-right: 14px; color: var(--green); font-weight: 600; }
+.detail .description { white-space: pre-line; line-height: 1.85; color: #385953; }
+.actions { margin-top: 14px; }
+.actions button { border-radius: 7px; background: var(--green); color: white; padding: 7px 13px; }
+body:has(dialog[open]) { overflow: hidden; }
+#debug { width: min(1100px, 96%); max-width: 96%; max-height: 94dvh; padding: 0 20px 20px; border: none; border-radius: 14px; color: var(--ink); }
+#debug::backdrop { background: #102f2d88; }
+.debug-bar { position: sticky; top: 0; z-index: 2; justify-content: space-between; background: white; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.debug-bar button { flex: none; }
+#swagger .information-container, #swagger .opblock-tag, #swagger .servers, #swagger .servers-title { display: none; }
+#swagger .scheme-container { margin: 0; padding: 14px 0; box-shadow: none; }
+#swagger .wrapper { padding: 0; }
+#swagger pre { overflow-x: auto; max-width: 100%; }
+#swagger .table-container, #swagger .responses-inner, #swagger .model-box, #swagger .models, #swagger .opblock-body { max-width: 100%; overflow: auto; }
+#swagger .dialog-ux .modal-ux { width: 94%; max-height: 85dvh; overflow: auto; }
+#swagger .dialog-ux .modal-ux-content { overflow-wrap: anywhere; }
+#swagger .dialog-ux input { max-width: 100%; }
+@media (max-width: 980px) {
+  .layout { grid-template-columns: 192px minmax(0, 1fr); gap: 22px; }
+  .layout, .bar { padding-inline: 20px; }
+  .box summary { gap: 10px; padding: 13px; }
+  .guides { display: block; }
+  .guides details { margin-top: 8px; }
+  .detail { padding-inline: 17px; }
+}
+@media (max-width: 760px) {
+  aside, .brand span, .find kbd { display: none; }
+  #category { display: block; margin: 14px 0; padding: 8px; width: 100%; background: white; border: 1px solid #bfd6cf; border-radius: 8px; font-size: 14px; }
+  .layout { display: block; padding: 22px 16px 48px; }
+  .bar { min-height: 64px; padding: 0 14px; gap: 12px; }
+  .bar .brand { font-size: 18px; gap: 5px; }
+  .brand img { width: 27px; }
+  .bar a { font-size: 13px; }
+  .github { padding: 6px 8px; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 18px; }
+  .find { font-size: 16px; gap: 8px; padding-inline: 10px; }
+  .shortcuts { gap: 3px 11px; }
+  .guides { margin: 16px 0; }
+  .guides summary { padding-block: 3px; }
+  .box summary { grid-template-columns: 58px minmax(0, 1fr) 12px; gap: 5px 10px; }
+  .box summary code { grid-column: 1/3; grid-row: 2; font-size: 12px; }
+  .box summary::after { grid-row: 1; grid-column: 3; }
+  #debug { padding-inline: 12px; }
+  #swagger .opblock-summary { flex-wrap: wrap; }
+  #swagger .opblock-summary-control { min-width: 0; flex-wrap: wrap; }
+  #swagger .opblock-summary-path { max-width: 100%; font-size: 13px; overflow-wrap: anywhere; }
+  #swagger .opblock-section-header { flex-wrap: wrap; gap: 6px; }
+  #swagger .table-container, #swagger .responses-inner { padding: 8px; }
+  #swagger .dialog-ux .modal-ux-content { padding: 8px; }
+}

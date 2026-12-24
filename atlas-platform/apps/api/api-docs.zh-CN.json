@@ -1,0 +1,722 @@
+{
+  "tags": [
+    {
+      "name": "平台概览",
+      "description": "确认服务版本，了解平台提供的三个数据模块。"
+    },
+    {
+      "name": "账户与 API 密钥",
+      "description": "登录后管理自己的密钥。脚本访问文件时需要相应模块的 API Key。"
+    },
+    {
+      "name": "文献检索与下载",
+      "description": "先找论文，再查附件清单，最后按文件编号下载全文。"
+    },
+    {
+      "name": "聚合物数据集",
+      "description": "查找数据集、比较版本、追溯实体证据并读取文件。"
+    },
+    {
+      "name": "评测与成绩",
+      "description": "浏览题目和正式成绩，提交个人作答并查询回执。"
+    },
+    {
+      "name": "文件传输与任务",
+      "description": "按清单分片上传、续传、打包下载，或从审计记录追查失败原因。"
+    },
+    {
+      "name": "资源发布与审核",
+      "description": "校验完成后生成私人草稿。作者提交申请，审核人员核验后再发布。"
+    },
+    {
+      "name": "反馈与 Issue",
+      "description": "跟踪站内问题。只有平台管理员批准的脱敏稿才会进入 GitHub 发布队列。"
+    },
+    {
+      "name": "用户与权限",
+      "description": "管理员在授权范围内管理用户角色。修改前请核对当前版本。"
+    },
+    {
+      "name": "旧版批次",
+      "description": "供已有聚合物批次脚本查阅。新项目建议使用统一上传与资源审核流程。"
+    }
+  ],
+  "operations": {
+    "GET /healthz": {
+      "tags": [
+        "平台概览"
+      ],
+      "summary": "检查服务版本",
+      "description": "部署完成后先检查服务是否响应，再核对 version 是否等于计划上线的版本。这个结果只代表应用进程，还要单独核验后台任务。若没有返回 ok 或版本不符，请检查访问入口和运行中的应用。",
+      "access": "无需登录",
+      "auth": "public"
+    },
+    "GET /api/v1/modules": {
+      "tags": [
+        "平台概览"
+      ],
+      "summary": "列出可用模块",
+      "description": "列出文献库、聚合物数据集和评测集的标识，以及各自的页面入口与 API 路径。调用具体模块时还会检查权限。从 modules 取出 id。列表为空时，请核对服务版本和请求路径。",
+      "access": "无需登录",
+      "auth": "public"
+    },
+    "GET /api/v1/modules/{module}/summary": {
+      "tags": [
+        "平台概览"
+      ],
+      "summary": "查看模块概况",
+      "description": "填入模块标识，查看已发布资源的数量。不同模块返回的统计项不同，例如评测集会列出题库数和题目数。若返回 database_not_configured，请联系管理员检查模块配置。权限不足时先核对账户角色。",
+      "access": "登录会话或模块 read 密钥",
+      "auth": "either"
+    },
+    "GET /": {
+      "tags": [
+        "平台概览"
+      ],
+      "summary": "打开平台首页",
+      "description": "返回 DataLoom 网页的 HTML。脚本要获取模块列表时，请使用 GET /api/v1/modules。若首页空白，请检查同源静态资源是否加载成功。",
+      "access": "无需登录",
+      "auth": "public"
+    },
+    "POST /api/v1/auth/register": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "注册账户",
+      "description": "填写用户名、邮箱和口令。遇到 409 时请核对用户名或邮箱是否已注册。成功返回账户编号和角色。新环境的首个账户为平台管理员，其余账户默认为普通成员。",
+      "access": "无需登录",
+      "auth": "public"
+    },
+    "POST /api/v1/auth/login": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "登录并取得会话",
+      "description": "验证登录信息，返回会话令牌、有效期和用户资料。会话可用于管理自己的 API 密钥。用 username 和 passphrase 登录，将 access_token 作为 Bearer 令牌使用。401 时检查用户名和口令，403 时联系管理员核对账户状态。",
+      "access": "无需登录",
+      "auth": "public"
+    },
+    "GET /api/v1/auth/me": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "查看我的权限",
+      "description": "查看当前账户的基本信息以及各模块角色，用于确认自己能浏览、上传或审核哪些内容。若返回 401，请重新登录，不要传入 API 密钥。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "POST /api/v1/auth/logout": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "退出登录",
+      "description": "结束当前会话。若希望某个脚本停止访问，还需另行撤销它使用的 API 密钥。有匹配的会话时将其删除。未携带令牌、会话已失效或传入 API 密钥也会返回 204，不代表脚本密钥已撤销。",
+      "access": "登录会话可选，仅对传入的会话生效",
+      "auth": "optional-session"
+    },
+    "POST /api/v1/auth/api-keys": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "创建或换发 API 密钥",
+      "description": "选择模块、权限范围和有效期。个人密钥须从受信入口申请。网页临时密钥只允许一个上传或下载权限，有效期最长 10 分钟。在 scopes 中填写如 literature:read 的授权范围，换发时传 replace_id。成功返回 api_key，立即安全保存。403 时检查当前角色与访问来源，409 时刷新原密钥状态。",
+      "access": "本人登录会话。个人密钥须使用 HTTPS 登录取得的会话并通过 HTTPS 请求，或使用已启用的 HTTP 入口，地址及所带 Origin 必须与配置精确匹配。",
+      "auth": "session"
+    },
+    "GET /api/v1/auth/api-keys": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "列出我的个人密钥",
+      "description": "查看个人密钥的标识、权限和有效期。列表隐藏密钥原文，查看密钥需单独申请。若未找到临时密钥，这是正常的。会话失效时请重新登录。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "POST /api/v1/auth/api-keys/{key_id}/reveal": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "查看个人密钥",
+      "description": "从受信入口查看本人可恢复的密钥。仅保留摘要的旧密钥需要换发。请勿把返回值写入日志。填写 key_id 获取 api_key。410 时改用新密钥，403 时核对请求来源和会话。",
+      "access": "本人登录会话。个人密钥须使用 HTTPS 登录取得的会话并通过 HTTPS 请求，或使用已启用的 HTTP 入口，地址及所带 Origin 必须与配置精确匹配。",
+      "auth": "session"
+    },
+    "POST /api/v1/auth/api-keys/{key_id}/revoke": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "撤销个人密钥",
+      "description": "撤销后，使用该密钥的新请求将被拒绝。网页使用此入口，适用于限制 DELETE 请求的网络。提交本人密钥的 key_id。成功或已撤销均返回 204，404 时从个人列表重新核对编号。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "DELETE /api/v1/auth/api-keys/{key_id}": {
+      "tags": [
+        "账户与 API 密钥"
+      ],
+      "summary": "通过 DELETE 撤销个人密钥",
+      "description": "与 POST 撤销入口效果一致。请先核对密钥编号，并确认哪些脚本仍依赖这把密钥。成功或已撤销均返回 204，404 时请核对密钥归属与编号。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "GET /api/v1/literature/papers": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "检索文献",
+      "description": "按标题、作者、DOI 或年份筛选已发布论文。选中一条记录后，用它的编号读取详情或列出附件。结果为空时，先去掉年份等限制，或只用 doi 精确查找。",
+      "access": "登录会话或literature:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/literature/papers/{paper_id}": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "查看文献详情",
+      "description": "按论文编号读取单条题录和相关元数据。需要全文时，再查询该论文的附件清单。404 时请回到文献列表确认记录仍可见。",
+      "access": "登录会话或literature:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/literature/papers/{paper_id}/files": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "列出可用附件",
+      "description": "查看这篇论文有哪些文件，检查文件是否可用及其大小。下载时需要同时提供论文编号和文件编号。若 available 为 false，请暂缓下载并联系管理员核对文件。",
+      "access": "登录会话或literature:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/literature/papers/{paper_id}/download/{file_id}": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "下载文献附件",
+      "description": "按论文和文件编号取回一份 PDF、Markdown 或图片。文件不可用时先刷新附件清单。若返回 410，请联系管理员核实附件是否为空。",
+      "access": "literature:download 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/literature/{facet}": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "查看筛选选项",
+      "description": "将 facet 填为 years、categories 或 venues，获取年份、分类或发表来源的选项。非法选项返回 404，请检查拼写。",
+      "access": "登录会话或literature:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/literature/search": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "按条件搜索论文",
+      "description": "与文献列表使用相同的查询条件和分页方式。已有搜索工具可继续使用该路径。用 q 或 doi 查找，返回分页题录。无结果时减少筛选条件。",
+      "access": "登录会话或literature:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/catalog/literature": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "从统一目录查询文献",
+      "description": "使用跨模块统一的目录路径查询文献，与 GET /api/v1/literature/papers 共用检索逻辑。传入 q 获取分页题录，结果为空时可改用 doi 查询。",
+      "access": "登录会话或literature:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/datasets": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "查找数据集",
+      "description": "输入名称、分类、标签或用途筛选已发布数据集。结果中的数据集编号可用于查询版本和文件。列表为空时请检查分类和标签是否同时限制了结果。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/datasets/{dataset_id}": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "查看数据集详情",
+      "description": "按数据集标识读取描述、类别和版本等信息，确认目标数据集后再选文件。若找不到记录，请从数据集列表重新取得 dataset_id。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/datasets/{dataset_id}/versions": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "浏览版本历史",
+      "description": "分页列出数据集的历史版本。可据此选定需要复现的版本，或取得比较差异所需的版本记录编号。列表为空时请检查 dataset_id 并把 offset 重置为 0。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/datasets/{dataset_id}/versions/{version}": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "查看指定版本",
+      "description": "输入数据集标识和版本号，读取这一版的说明和上传者信息。若版本不存在，请从版本历史重新选择。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/versions/{vid}/diff": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "比较相邻版本",
+      "description": "用版本记录编号 vid 与上一版比较，列出新增、移除和修改的文件及大小变化。首版没有上一版。结果为空时请核对 vid，注意区分版本记录编号与版本号。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/entities": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "按名称或结构搜索聚合物",
+      "description": "在 q 中输入聚合物名称或结构，找到匹配的实体。再用实体编号追溯到数据行。无匹配结果时请缩短关键词或核对结构表示。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/entities/{eid}": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "追溯聚合物的证据",
+      "description": "按实体编号查找对应数据集、文件路径、行号和属性，便于回到原表核对来源。若查不到证据，请重新搜索并核对 eid。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/datasets/{dataset_id}/files": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "列出版本中的文件",
+      "description": "选择数据集和版本，查看文件目录。可按路径筛选，或用 studio 参数寻找可预览的文件。若目录为空，请核对 version 并取消路径筛选。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/files/{fid}": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "查看文件信息",
+      "description": "使用文件编号查看元数据。读取实际内容还需要下载权限。文件不可见时请从对应版本的目录重新取得 fid。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/files/{fid}/preview": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "预览表格或读取完整单元格",
+      "description": "按 offset 读取一页表格。若某格文字被截断，带上行偏移和 column 可读到完整值。行列从 0 开始，表头不算数据行。读取完整单元格时必须同时提供 version，否则返回 422。响应内容可按 JSON 解析。",
+      "access": "polymer:download 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/polymer/files/{fid}/download": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "下载数据文件",
+      "description": "指定文件编号和所需版本，取回原始文件。下载后可对照响应头中的摘要检查内容是否完整。若摘要不一致，请重新确认版本并完整下载。",
+      "access": "polymer:download 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/polymer/search": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "搜索聚合物数据集",
+      "description": "与数据集列表共用筛选和分页逻辑。按聚合物名称追溯证据时，请使用实体搜索。使用 q 获取分页数据集列表，匹配不到时可放宽过滤条件。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/catalog/polymer": {
+      "tags": [
+        "聚合物数据集"
+      ],
+      "summary": "从统一目录查询数据集",
+      "description": "通过通用目录路径检索聚合物数据集，筛选条件与 GET /api/v1/polymer/datasets 一致。使用 q 获取分页结果。结果为空时请从首条记录重新查询。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/datasets": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "查找评测集",
+      "description": "按关键词分页查询已发布的评测集，选定题库后使用其编号获取题目。若结果为空，请清空关键词并从第一页查询。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/datasets/{dataset_id}": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "查看评测集详情",
+      "description": "读取指定评测集的说明和评价指标，确认题库与评测口径。404 时请核对列表中的 dataset_id。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/datasets/{dataset_id}/questions": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "筛选评测题目",
+      "description": "按关键词、模型或判定结果分页找题，用返回的题目编号查看详情。若没有匹配项，请先取消模型和判定结果限制。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/datasets/{dataset_id}/questions/{question_id}": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "查看单道题目",
+      "description": "同时提供评测集编号与题目编号，读取题目内容和关联信息。找不到记录时，请检查题目是否属于所选题库。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/figures/{fid}": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "获取题图",
+      "description": "按图片编号读取题目关联的媒体文件。根据返回的媒体类型展示图片。若无法读取，请从题目详情核对图片编号和下载权限。",
+      "access": "bench:download 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/bench/models": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "列出参评模型",
+      "description": "检索已经出现在正式成绩中的模型标识，供成绩查询时按模型筛选。找不到模型时请清空 q 后重新分页查询。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/datasets/{dataset_id}/evaluations": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "查询评测结果",
+      "description": "按题库、模型或判定结果查看已发布的评测记录。个人提交记录单独查询。没有匹配项时先取消模型筛选，再核对题库编号。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/matrix": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "比较模型成绩",
+      "description": "一次读取评测集目录与各模型成绩，适合绘制横向对比表。如返回空表，请先确认题库已有正式成绩。权限不足时检查 bench:read。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "POST /api/v1/bench/evaluations": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "提交单题作答",
+      "description": "提交模型、答案和幂等键，得到个人回执。正式成绩需走独立的审核流程，单题提交不会改动榜单。指定 dataset_id、question_id、model_id、answer 与 idempotency_key，保存返回的 submission_id。相同幂等键用于不同内容会返回 409，请为新作答换键。",
+      "access": "bench:upload 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/bench/submissions": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "查看我的提交记录",
+      "description": "按题库、模型、题号或提交编号筛选自己的作答记录。若列表为空，请核对当前账户并清空 q。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/bench/submissions/{sid}": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "读取个人提交回执",
+      "description": "使用提交编号读取自己的记录及原始提交内容。其他人的回执不可见。将 submission_id 填入 sid。404 时请从本人提交列表重新选择。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/catalog/bench": {
+      "tags": [
+        "评测与成绩"
+      ],
+      "summary": "从统一目录查询评测集",
+      "description": "与 GET /api/v1/bench/datasets 共用检索逻辑，适合三库统一的目录界面。用 q 获取分页结果。没有结果时请取消关键词限制。",
+      "access": "登录会话或bench:read 密钥",
+      "auth": "either"
+    },
+    "POST /api/v1/uploads": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "创建上传任务",
+      "description": "先提交模块、文件清单和元数据，取得任务及文件编号，再逐片发送文件。网络中断后用相同的 Idempotency-Key 和原清单重试，避免重复建单。保存 id 和 spec.files 中的 file_id。若返回 409，先检查路径重名及幂等键是否被其他清单占用。",
+      "access": "模块 upload 密钥",
+      "auth": "key"
+    },
+    "PATCH /api/v1/uploads/{jid}/files/{fid}": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "上传分片或断点续传",
+      "description": "在 Upload-Offset 中填写服务端已收字节数，每片最多 8 MiB。若返回 409，先查询上传进度，校准偏移量再继续。先调用 GET /api/v1/uploads/{jid}，按 file_id 在 spec.files 中找到 received，从该字节位置读取文件，发送二进制请求体。成功返回最新 received 和 state，413 时请缩小分片。",
+      "access": "任务所有人的模块 upload 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/uploads/{jid}": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "查询上传进度",
+      "description": "查看每个文件已收到的字节数、校验状态和任务版本。恢复中断的上传前先以这里的记录为准。对照 spec.files 中的 file_id 和 received。若返回 403，核对任务归属和模块授权。",
+      "access": "本人或模块管理员的可读会话，或模块 upload 密钥。跨账户还须模块管理员身份和密钥 admin 范围",
+      "auth": "either"
+    },
+    "POST /api/v1/exports": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "申请打包导出",
+      "description": "选择同一模块下的资源，聚合物数据集要指定版本。系统返回任务编号，在后台生成 ZIP 文件。重复申请同一任务可沿用相同 Idempotency-Key 和原请求体。409 时请核对资源版本与原请求。",
+      "access": "模块 download 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/exports/{jid}": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "查看打包进度",
+      "description": "用导出任务编号检查结果。状态为 ready 时，可以通过下载接口取回 ZIP 文件。若返回 404，请确认传入的是导出任务编号。",
+      "access": "任务所有人的模块可读会话或模块 download 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/downloads/{jid}": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "下载已打包的文件",
+      "description": "下载本人已就绪的 ZIP 文件。若任务尚未完成或已过期，先检查任务状态，再决定等待或重新导出。将导出任务编号填入 jid。409 时先查询导出状态。",
+      "access": "模块 download 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/jobs": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "查看传输任务",
+      "description": "分页查看有权限访问的上传和导出任务。使用 mine 只查本人任务，或用 job_id 定位一项任务。若列表缺项，请核对模块角色、mine 和分页偏移量。",
+      "access": "登录会话，限本人有权访问的任务及模块管理员可见的特定上传状态",
+      "auth": "session"
+    },
+    "GET /api/v1/transfers": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "查询传输审计记录",
+      "description": "按请求编号、资源或状态追踪文件传输。默认只显示本人记录，平台管理员可用登录会话查询全部用户。用 q 筛选记录。若 all_users 返回 403，请切回本人范围并检查登录身份。",
+      "access": "登录会话或范围与当前模块权限有交集的密钥，查询全部用户仅限平台管理员会话",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/uploads": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "查看我的数据集上传记录",
+      "description": "筛选本人在聚合物模块的上传审计记录。要看正在传输的文件进度，请查询上传任务。若返回 403，请移除 all_users 并确认有 polymer:read 权限。",
+      "access": "登录会话或polymer:read 密钥",
+      "auth": "either"
+    },
+    "POST /api/v1/polymer/uploads": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "暂存数据集文件",
+      "description": "将单个文件上传到已有数据集的暂存区，得到文件编号与摘要。要更新公开版本，还需创建草稿并申请发布。以表单提交 dataset_id 和 file，失败时请核对数据集标识及文件是否为空。",
+      "access": "polymer:upload 密钥",
+      "auth": "key"
+    },
+    "POST /api/v1/data/{module}/{resource_type}/{resource_id}": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "暂存单个资源文件",
+      "description": "按模块、资源类型和资源编号保存一份文件，返回文件编号、大小与校验摘要。暂存文件仅供上传者读取。在表单中提交 file。若返回 422，请检查路径参数长度和文件内容。",
+      "access": "模块 upload 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/files/{file_id}": {
+      "tags": [
+        "文件传输与任务"
+      ],
+      "summary": "取回自己的暂存文件",
+      "description": "用暂存时返回的文件编号下载原始内容。调用者须为上传者，并持有对应模块的下载权限。403 时请核对上传账户和下载密钥的模块。",
+      "access": "模块 download 密钥",
+      "auth": "key"
+    },
+    "GET /api/v1/publications": {
+      "tags": [
+        "资源发布与审核"
+      ],
+      "summary": "查看草稿与发布申请",
+      "description": "作者可按模块和状态查找自己的资源，审核人员可切换到审核列表并筛选作者和时间。若审核列表为空，请检查模块管理权限和筛选条件。",
+      "access": "本人可读模块的登录会话，审核列表需对应模块管理权限",
+      "auth": "session"
+    },
+    "POST /api/v1/actions": {
+      "tags": [
+        "资源发布与审核"
+      ],
+      "summary": "批量处理资源申请",
+      "description": "对所选资源提交申请、撤回或执行有权进行的审核动作。操作数超过 20 时，可凭批次编号跟踪进度。在 items 中携带资源编号和当前修订号。请逐条检查 results，失败项刷新后再决定是否重试。",
+      "access": "登录会话，逐项检查资源归属与模块权限，审核需模块管理权限",
+      "auth": "session"
+    },
+    "GET /api/v1/actions/{bid}": {
+      "tags": [
+        "资源发布与审核"
+      ],
+      "summary": "查询批量处理结果",
+      "description": "按批次编号读取本人操作的逐项结果。done 为 false 时，稍后再查剩余项目。若返回 404，请核对批次编号和发起账户。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "GET /api/v1/uploads/{jid}/files/{fid}": {
+      "tags": [
+        "资源发布与审核"
+      ],
+      "summary": "核验草稿文件",
+      "description": "作者或有权审核该资源的人员，可下载已经校验的文件并对照提交清单检查内容。将上传任务编号和文件编号填入路径。409 时请确认文件已校验且任务状态允许下载。",
+      "access": "作者或模块管理员的模块 download 密钥",
+      "auth": "key"
+    },
+    "POST /api/v1/uploads/{jid}/{action}": {
+      "tags": [
+        "资源发布与审核"
+      ],
+      "summary": "校验上传、提交申请或审核",
+      "description": "使用 validate 校验上传并生成草稿。作者用 submit 提交申请，审核人员用 publish 通过或 reject 驳回。提交或审核时带上当前 revision，遇到版本冲突先刷新。检查响应中的操作结果并重新查询任务状态，确认是否已正式发布。",
+      "access": "模块 upload 密钥，审核还需管理员身份与 admin 范围",
+      "auth": "key"
+    },
+    "POST /api/v1/feedback": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "提交问题或建议",
+      "description": "选择涉及的模块和问题类别，写明现象及期望结果。请勿填写隐私或未公开研究数据。重试同一次提交时沿用原 nonce。成功后保存返回的 id。422 时请修正必填项和长度。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "GET /api/v1/feedback": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "查找反馈",
+      "description": "默认列出本人的反馈。平台管理员可以筛选全部、待处理或同步异常的记录。用 status 限定状态，从 items 读取记录。403 时请移除管理员专用过滤项。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "GET /api/v1/feedback/count": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "查看未读和待办数量",
+      "description": "统计有新消息的反馈条数。同一条反馈即使收到多条消息，也只计一次未读。读取 unread 与 pending，待办仅面向平台管理员。若会话失效请重新登录。",
+      "access": "登录会话",
+      "auth": "session"
+    },
+    "GET /api/v1/feedback/{id}": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "查看处理进度与 Issue 链接",
+      "description": "读取反馈内容、可见的处理时间线和 GitHub 关联状态。内部备注只向管理员开放。将提交返回的 id 填入路径。未出现链接时先检查同步状态，稍后重查，避免重复提交。",
+      "access": "反馈提交者或平台管理员的登录会话",
+      "auth": "session"
+    },
+    "POST /api/v1/feedback/{id}/read": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "标记已读",
+      "description": "传入页面最后展示的事件编号，只把已看到的内容标为已读。之后到达的消息仍会提醒。在 cursor 中传递事件编号。成功返回 200，若仍有未读请重新查看可见时间线。",
+      "access": "反馈提交者或平台管理员的登录会话",
+      "auth": "session"
+    },
+    "POST /api/v1/feedback/{id}/replies": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "补充反馈详情",
+      "description": "反馈提交者可以回复处理人或补充复现步骤。重试同一次回复时沿用原 nonce。发送 message，成功返回 200。若返回 403，请核对反馈归属。",
+      "access": "反馈提交者的登录会话",
+      "auth": "session"
+    },
+    "POST /api/v1/admin/feedback/{id}/actions": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "处理反馈并批准公开稿",
+      "description": "平台管理员可回复、记内部备注或处理公开稿。启用同步后，只有批准已预览的脱敏稿才会创建 GitHub Issue 外发任务。已有 Issue 可直接关联编号。使用详情中的 version。若返回 409，先刷新并重新核对预览。批准成功后查询详情，等待后台回填编号和链接。",
+      "access": "平台管理员会话",
+      "auth": "session"
+    },
+    "GET /api/v1/admin/users": {
+      "tags": [
+        "用户与权限"
+      ],
+      "summary": "查找用户及其授权",
+      "description": "按关键词、启用状态或模块角色筛选用户，核对授权范围和当前修订号。若返回 403，请检查当前账户是否管理至少一个模块。",
+      "access": "有对应管理权限的会话",
+      "auth": "session"
+    },
+    "PATCH /api/v1/admin/users/{uid}": {
+      "tags": [
+        "用户与权限"
+      ],
+      "summary": "调整用户权限或启用状态",
+      "description": "携带 revision 更新授权。只有平台管理员能改变账户启用状态。发生版本冲突时先重新获取用户资料。成功返回最新授权和修订号。不能修改本人或平台管理员。",
+      "access": "有对应管理权限的会话",
+      "auth": "session"
+    },
+    "PUT /api/v1/admin/users/{uid}/modules/{module}": {
+      "tags": [
+        "用户与权限"
+      ],
+      "summary": "设置单个模块的角色",
+      "description": "为指定用户设置一个模块的权限。管理员只能调整有权管理的模块，不能更改自己或平台管理员。提交 role 后核对返回的模块和角色。403 时检查当前角色和密钥范围。",
+      "access": "管理员会话或对应模块 admin 密钥",
+      "auth": "either"
+    },
+    "GET /api/v1/polymer/batches": {
+      "tags": [
+        "旧版批次"
+      ],
+      "summary": "查询历史批次",
+      "description": "按数据集编号查看旧版上传批次及其发布记录。普通用户只看到本人的批次。列表为空时请核对 dataset_id。查询新草稿请使用资源列表。",
+      "access": "登录会话或polymer:read 密钥，仅模块管理员会话可查看其他人的批次",
+      "auth": "either"
+    },
+    "POST /api/v1/polymer/batches": {
+      "tags": [
+        "旧版批次"
+      ],
+      "summary": "用暂存文件创建草稿",
+      "description": "校验暂存文件与基础版本，创建新的上传草稿。后续需要主动提交发布申请。返回草稿 id 和 revision。若发生冲突，请核对基础版本与文件路径。",
+      "access": "polymer:upload 密钥",
+      "auth": "key"
+    },
+    "POST /api/v1/polymer/batches/{bid}/publish": {
+      "tags": [
+        "旧版批次"
+      ],
+      "summary": "旧版直接发布已停用",
+      "description": "此路径固定返回 409。请从“我的资源”申请发布，或使用上传任务的 submit 操作进入审核流程。请改用 POST /api/v1/uploads/{jid}/submit 并带上当前 revision，或通过 POST /api/v1/actions 批量申请。",
+      "access": "已停用 · 409",
+      "deprecated": true,
+      "auth": "public"
+    }
+  }
+}

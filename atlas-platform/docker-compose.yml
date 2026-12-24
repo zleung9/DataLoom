@@ -1,6 +1,9 @@
 services:
   atlas-app:
-    build: .
+    build: &platform-build
+      context: .
+      args:
+        DATALOOM_REVISION: ${DATALOOM_REVISION:-development}
     command: ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
     environment:
       DATABASE_URL: postgresql+psycopg://atlas:${ATLAS_DB_PASSWORD:-change-me}@postgres:5432/atlas_core
@@ -23,7 +26,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   atlas-worker:
-    build: .
+    build: *platform-build
     command: ["python", "-m", "apps.worker.main"]
     environment:
       DATABASE_URL: postgresql+psycopg://atlas:${ATLAS_DB_PASSWORD:-change-me}@postgres:5432/atlas_core

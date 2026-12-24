@@ -123,6 +123,7 @@ let path,
   view,
   revision = 0;
 function reset(msg = "") {
+  if (typeof fbStop === "function") fbStop();
   closeShell();
   clearSensitive();
   state.user = null;
@@ -145,10 +146,12 @@ async function api(endpoint, options = {}, key = "", raw = false) {
     const d = await res.json().catch(() => ({}));
     if (res.status === 401 && !key && auth && auth === state.token)
       reset("登录会话已失效，请重新登录");
-    throw Error(
+    const error = Error(
       (d.detail || "请求失败") +
         (d.request_id ? " · " + d.request_id.slice(0, 8) : ""),
     );
+    error.status = res.status;
+    throw error;
   }
   return raw ? res : res.json();
 }

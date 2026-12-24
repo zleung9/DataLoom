@@ -12,6 +12,8 @@ import re
 from sqlalchemy import UniqueConstraint, func, or_
 from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteError
+from apps.api.documentation import document_schema
+from apps.version import VERSION, REVISION
 from apps.api.modules.resources import router
 from apps.api.services.transfers import transfer
 import hashlib
@@ -352,8 +354,28 @@ PolymerEngine = (
 Base.metadata.create_all(engine)
 STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="DataLoom API", version="0.5.1")
+app = FastAPI(
+    title="DataLoom API", version=VERSION, docs_url=None, redoc_url=None
+)
 app.mount("/static", StaticFiles(directory=str(WEB_ROOT)), name="static")
+
+
+@app.get("/docs", include_in_schema=False)
+@app.get("/redoc", include_in_schema=False)
+def api_docs():
+    template = (WEB_ROOT / "docs.html").read_text(encoding="utf-8")
+    return HTMLResponse(
+        template.replace("__VERSION__", app.version),
+        headers={
+            "Cache-Control": "no-cache",
+            "Content-Security-Policy": (
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ),
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 
 @app.middleware("http")
@@ -627,7 +649,8 @@ def health():
 
 @app.get("/", response_class=HTMLResponse)
 def portal_home():
-    return FileResponse(WEB_ROOT / "index.html")
+    template = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(template.replace("__VERSION__", app.version), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/v1/modules")
@@ -1402,64 +1425,14 @@ _original_openapi = app.openapi
 
 
 def documented_api():
-    schema = _original_openapi()
-    schema.setdefault("components", {}).setdefault("securitySchemes", {})[
-        "AtlasKey"
-    ] = {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "使用对应模块的 API Key，传输时不接受登录会话。",
-    }
-    for path, methods in schema["paths"].items():
-        for method, op in methods.items():
-            if method not in ("get", "post", "patch"):
-                continue
-            if (
-                path.startswith(
-                    (
-                        "/api/v1/uploads",
-                        "/api/v1/exports",
-                        "/api/v1/downloads",
-                        "/api/v1/files/",
-                        "/api/v1/data/",
-                    )
-                )
-                or "/download" in path
-                or "/figures/" in path
-                or path.endswith("/preview")
-                or (
-                    method == "post"
-                    and path.startswith(
-                        ("/api/v1/bench/evaluations", "/api/v1/polymer/")
-                    )
-                )
-            ):
-                op["security"] = [{"AtlasKey": []}]
-                if (
-                    path.endswith(("/uploads", "/exports"))
-                    and method == "post"
-                    and "/polymer/" not in path
-                ):
-                    op["parameters"] = [
-                        {
-                            "in": "header",
-                            "name": "Idempotency-Key",
-                            "required": False,
-                            "schema": {"type": "string", "maxLength": 200},
-                        }
-                    ]
-                if method == "get" and (
-                    "/download" in path or "/files/" in path or "/figures/" in path
-                ):
-                    op["responses"]["200"] = {
-                        "description": "文件内容，X-Atlas-SHA256 为原始文件摘要",
-                        "content": {
-                            "application/octet-stream": {
-                                "schema": {"type": "string", "format": "binary"}
-                            }
-                        },
-                    }
-    return schema
+    if app.openapi_schema is None:
+        try:
+            document_schema(_original_openapi())
+        except Exception:
+            # FastAPI caches the raw schema before documentation validation.
+            app.openapi_schema = None
+            raise
+    return app.openapi_schema
 
 
 app.openapi = documented_api

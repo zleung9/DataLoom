@@ -70,17 +70,166 @@ async function feedbackCount() {
 setInterval(() => {
   if (!document.hidden) feedbackCount();
 }, 60000);
-async function feedbackRead() {
-  let root = $("[data-cursor]");
-  try {
-    if (root)
-      await api(
-        "/feedback/" + root.dataset.id + "/read",
-        json({ cursor: +root.dataset.cursor }),
-      );
+let fbStop;
+function feedbackRead() {
+  fbStop?.();
+  const root = $("[data-cursor]");
+  if (!root) return feedbackCount();
+  const session = state.token, page = revision, hash = location.hash;
+  const path = "/feedback/" + root.dataset.id;
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  let timer, request, observer, attempts = 0;
+  const current = () => !signal.aborted && root.isConnected && page === revision &&
+    hash === location.hash && session === state.token && !!state.user;
+  function pause() {
+    clearTimeout(timer);
+    request?.abort();
+    request = null;
+  }
+  fbStop = () => {
+    pause();
+    observer?.disconnect();
+    lifetime.abort();
+    fbStop = null;
+  };
+  function schedule(immediate = false) {
+    pause();
+    if (!current() || document.hidden || !root.dataset.watch) return;
+    const delay = root.dataset.watch === "pending"
+      ? Math.min(30000, 1000 * 2 ** Math.floor(attempts / 5))
+      : 5000;
+    timer = setTimeout(refresh, immediate ? 0 : delay);
+  }
+  async function refresh() {
+    if (!current() || document.hidden) return;
+    const controller = request = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const f = await api(path, {signal: controller.signal, cache: "no-store"});
+      if (controller.signal.aborted || !current() || document.hidden) return;
+      if (fbAdmin() !== (f.version != null)) return reset("权限已变化，请重新登录");
+      const mode = fbWatch(f, fbAdmin());
+      if (mode !== root.dataset.watch) attempts = 0;
+      root.dataset.watch = mode;
+      fbUpdate(root, f);
+    } catch (err) {
+      if (!current() || controller !== request) return;
+      if ([401, 403, 404].includes(err.status)) {
+        fbStop();
+        if (err.status === 403) reset("当前账号已无法访问反馈，请重新登录");
+        return;
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (controller === request && current()) {
+      attempts++;
+      schedule();
+    }
+  }
+  const resume = () => {
+    attempts = 0;
+    if (!document.hidden && observer) {
+      observer.disconnect();
+      observer.observe(last);
+    }
+    schedule(true);
+  };
+  window.addEventListener("hashchange", fbStop, { signal });
+  window.addEventListener("pagehide", pause, { signal });
+  window.addEventListener("pageshow", resume, { signal });
+  document.addEventListener("visibilitychange", resume, { signal });
+  root.addEventListener("feedback-approved", resume, { signal });
+  // Only acknowledge the event present at initial render, once it enters view.
+  // Later events stay unread until the reader explicitly revisits the detail.
+  const last = root.querySelector("[data-fb-events] article:last-child");
+  if (last) {
+    observer = new IntersectionObserver(async ([entry]) => {
+      if (!observer || !entry.isIntersecting || !current() || document.hidden) return;
+      observer.disconnect();
+      observer = null;
+      try {
+        await api(path + "/read", { ...json({cursor: +root.dataset.cursor}), signal });
+        if (current()) feedbackCount();
+      } catch {
+        if (current()) toast("已读状态未保存，请刷新");
+      }
+    });
+    observer.observe(last);
+  }
+  schedule();
+}
+function fbWatch(f, admin) {
+  if (f.watch) return "pending";
+  // A submitter may have opened the detail before the administrator approved it.
+  return !admin && f.sync === "未提交" && ["待处理", "处理中", "已合并"].includes(f.status)
+    ? "waiting" : "";
+}
+function fbSync(f) {
+  const number = /^https:\/\/github\.com\/zleung9\/DataLoom\/issues\/([1-9]\d*)$/.exec(f.url)?.[1];
+  const approved = f.events.findLast((x) => ["批准", "关联", "撤销"].includes(x.kind))?.kind === "批准";
+  const sync = f.sync === "待同步" && approved ? "已批准，正在创建 Issue" : f.sync;
+  return `<b>${esc(f.status)}</b>　${esc(sync)} ${number ? `<a target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="${esc(f.url)}">Issue #${number} ↗</a> · ${esc(f.remote)} ${esc(f.reason)}<small>上次同步 ${date(f.synced_at)}</small>` : ""}
+    ${f.review ? `<p class="fbtip">${f.remote === "closed" ? "GitHub 已关闭，待管理员确认" : "待管理员复核"}</p>` : ""}`;
+}
+function fbEvent(x) {
+  return `<article data-event="${x.id}" class="${x.internal ? "fbnote" : ""}"><small>${date(x.created_at)} ${x.internal ? " · 仅管理员可见" : ""}</small><strong>${esc(x.kind)} ${x.before_status !== x.after_status ? " · " + esc(x.after_status) : ""}</strong><div class="fbtext">${esc(x.message)}</div></article>`;
+}
+function fbTarget(k, label, disabled = false) {
+  return `<form data-fb="action" class="fbline"><input required type="number" name="target" min="1" placeholder="${label}">${fbButton(k, k === "关联" ? "关联已有 Issue" : "合并至主反馈", false, disabled)}</form>`;
+}
+function fbJob(f) {
+  if (f.phase)
+    return `<p>${esc(f.sync)} ${f.number ? "#" + f.number : ""} ${esc(f.error)}</p><small>${esc(f.code)}</small>${f.merged_into ? "" : `<form data-fb="action">${fbButton("核对", "重新核对 / 安全重试", false, !f.enabled)} ${!f.url && ["create", "poll"].includes(f.phase) ? fbButton("撤销", "撤销未完成任务") : ""}</form>`}`;
+  if (f.restricted || !["待处理", "处理中", "已采纳"].includes(f.status))
+    return "<p>当前仅限站内处理</p>";
+  return `${fbTarget("关联", "已有 Issue 编号", !f.enabled)}<p class="fbtip">${f.preview_invalid ? "旧预览已失效，请重新脱敏。" : ""}独立撰写脱敏稿。请剔除身份、路径、日志、研究数据和私下讨论。保存不会发布。</p>
+  <form data-fb="draft">${[
+    ["title", "公开标题", 120, true],
+    ["summary", "问题摘要", 2000, true],
+    ["steps", "复现步骤", 1500, false],
+    ["expected", "期望行为", 1500, false],
+    ["criteria", "验收标准", 1500, true],
+  ]
+    .map(([k, l, n, r]) => fbInput(k, l, n, r, f.draft?.[k]))
+    .join("")}${fbButton("保存", "保存并预览")}
+  ${f.preview ? `<div id="fbpreview"><h3>公开预览 · 版本 ${f.version}</h3><strong>${esc(f.preview.title)}</strong><pre>${esc(f.preview.body)}</pre>${fbButton("批准", "批准并创建 GitHub Issue", true, !f.enabled)}</div>` : ""}</form>`;
+}
+function fbUpdate(root, f) {
+  const events = root.querySelector("[data-fb-events]");
+  const cursor = Number(events.lastElementChild?.dataset.event || 0);
+  const additions = f.events.filter(x => x.id > cursor);
+  const sync = root.querySelector("[data-feedback-sync]");
+  // Polls only refresh the Issue panel and the timeline. Never advance the
+  // optimistic lock of untouched forms across other administrators' edits.
+  if (f.version && f.version !== Number(root.dataset.version)) {
+    const jobOnly = additions.every(x => ["批准", "关联", "关联编号", "撤销", "核对", "GitHub"].includes(x.kind));
+    if (!root.dataset.stale && jobOnly && f.version === Number(root.dataset.version) + additions.length)
+      root.dataset.version = f.version;
+    else
+      root.dataset.stale = "1";
+  }
+  const html = fbSync(f) + (root.dataset.stale
+    ? '<p class="fbtip">反馈已有其他修改。请保留未提交的内容，刷新并复核后再操作。</p>' : "");
+  if (sync.innerHTML !== html) sync.innerHTML = html;
+  if (additions.length) {
+    events.insertAdjacentHTML("beforeend", additions.map(fbEvent).join(""));
     feedbackCount();
-  } catch {
-    toast("已读状态未保存，请刷新");
+  }
+  if (f.version) {
+    const job = root.querySelector("[data-fb-job]");
+    const content = fbJob(f);
+    if (job.dataset.rendered !== content) {
+      const focused = job.contains(document.activeElement) && document.activeElement.value;
+      job.innerHTML = content;
+      if (f.phase) job.dataset.rendered = content;
+      else delete job.dataset.rendered;
+      if (focused) {
+        const buttons = [...job.querySelectorAll("button")];
+        (buttons.find(button => button.value === focused) || buttons[0])?.focus({preventScroll: true});
+      }
+    }
   }
 }
 function fbSelect(name, values, selected, label = "") {
@@ -129,34 +278,16 @@ async function feedbackPage() {
 function fbDetail(f, admin) {
   let active = fbStates.slice(0, 4).includes(f.status),
     content = (k, l) =>
-      f[k] ? `<h4>${l}</h4><div class="fbtext">${esc(f[k])}</div>` : "",
-    target = (k, l, disabled = false) =>
-      `<form data-fb="action" class="fbline"><input required type="number" name="target" min="1" placeholder="${l}">${fbButton(k, k === "关联" ? "关联已有 Issue" : "合并至主反馈", false, disabled)}</form>`;
-  return `<div class="${admin ? "fbgrid" : "single"}" data-id="${f.id}" data-version="${f.version}" data-cursor="${f.events.at(-1).id}"><div><section class="fbcard"><small>F-${f.id}　${f.module} / ${f.page_type} · ${f.category}</small><h2>${esc(f.title)}</h2><b>${f.status}</b>　${f.sync} ${f.url ? `<a target="_blank" rel="noreferrer" href="${esc(f.url)}">Issue #${f.url.split("/").pop()} ↗</a> · ${f.remote} ${esc(f.reason)}<small>上次同步 ${date(f.synced_at)}</small>` : ""}
- ${f.review ? `<p class="fbtip">${f.remote === "closed" ? "GitHub 已关闭，待管理员确认" : "待管理员复核"}</p>` : ""}${content("description", "描述")}${content("steps", "复现步骤")}${content("expected", "期望结果")}</section>
- <section class="fbcard"><h3>处理记录</h3>${f.events.map((x) => `<article class="${x.internal ? "fbnote" : ""}"><small>${date(x.created_at)} ${x.internal ? " · 仅管理员可见" : ""}</small><strong>${esc(x.kind)} ${x.before_status !== x.after_status ? " · " + x.after_status : ""}</strong><div class="fbtext">${esc(x.message)}</div></article>`).join("")}
+      f[k] ? `<h4>${l}</h4><div class="fbtext">${esc(f[k])}</div>` : "";
+  return `<div class="${admin ? "fbgrid" : "single"}" data-id="${f.id}" data-version="${f.version}" data-watch="${fbWatch(f, admin)}" data-cursor="${f.events.at(-1).id}"><div><section class="fbcard"><small>F-${f.id}　${f.module} / ${f.page_type} · ${f.category}</small><h2>${esc(f.title)}</h2><div data-feedback-sync role="status">${fbSync(f)}</div>
+ ${content("description", "描述")}${content("steps", "复现步骤")}${content("expected", "期望结果")}</section>
+ <section class="fbcard"><h3>处理记录</h3><div data-fb-events>${f.events.map(fbEvent).join("")}</div>
  ${admin ? `<form data-fb="action">${fbInput("message", "对用户可见的回复或处理说明", 5000, true)}<div class="fbline">${fbButton("回复", "发送回复", true)}${active || f.review ? ["要求补充", "解决", "不采纳"].map((k) => fbButton(k, k === "解决" ? "确认解决" : k)).join("") : ""}</div></form><form class="fbnote" data-fb="action">${fbInput("message", "内部备注 · 仅管理员可见", 5000, true)}${fbButton("备注", "添加内部备注")}</form>` : `<form data-fb="reply">${fbInput("message", "我的补充 · 请勿填写敏感信息", 5000, true)}${fbButton("回复", "提交补充", true)}</form>`}</section></div>
  ${
    admin
-     ? `<div><section class="fbcard"><h3>站内处理</h3><form class="fbline" data-fb="action">${active || f.review ? fbButton("受理") : ""}${fbSelect("message", fbPriorities, f.priority)}${fbButton("优先级", "调整优先级")}</form>${f.merged_into ? link("feedback/" + f.merged_into, "主反馈 F-" + f.merged_into) : active || f.review ? target("合并", "主反馈编号") : ""}</section>
+      ? `<div><section class="fbcard"><h3>站内处理</h3><form class="fbline" data-fb="action">${active || f.review ? fbButton("受理") : ""}${fbSelect("message", fbPriorities, f.priority)}${fbButton("优先级", "调整优先级")}</form>${f.merged_into ? link("feedback/" + f.merged_into, "主反馈 F-" + f.merged_into) : active || f.review ? fbTarget("合并", "主反馈编号") : ""}</section>
  <section class="fbcard"><h3>将公开到 GitHub 的内容</h3><p>${f.repo} · 任何人可见</p>${f.enabled ? "" : '<p class="fbtip">GitHub 同步已暂停，无法审批或外发。</p>'}
- ${
-   f.phase
-     ? `<p>${f.sync} ${f.number ? "#" + f.number : ""} ${esc(f.error)}</p><small>${esc(f.code)}</small>${f.merged_into ? "" : `<form data-fb="action">${fbButton("核对", "重新核对 / 安全重试", false, !f.enabled)} ${!f.url && ["create", "poll"].includes(f.phase) ? fbButton("撤销", "撤销未完成任务") : ""}</form>`}`
-     : f.restricted || !active || f.status === "待补充"
-       ? "<p>当前仅限站内处理</p>"
-       : `${target("关联", "已有 Issue 编号", !f.enabled)}<p class="fbtip">独立撰写脱敏稿。请剔除身份、路径、日志、研究数据和私下讨论。保存不会发布。</p>
- <form data-fb="draft">${[
-   ["title", "公开标题", 120, true],
-   ["summary", "问题摘要", 2000, true],
-   ["steps", "复现步骤", 1500, false],
-   ["expected", "期望行为", 1500, false],
-   ["criteria", "验收标准", 1500, true],
- ]
-   .map(([k, l, n, r]) => fbInput(k, l, n, r, f.draft?.[k]))
-   .join("")}${fbButton("保存", "保存并预览")}
- ${f.preview ? `<div id="fbpreview"><h3>公开预览 · 版本 ${f.version}</h3><strong>${esc(f.preview.title)}</strong><pre>${esc(f.preview.body)}</pre>${fbButton("批准", "批准并创建 GitHub Issue", true, !f.enabled)}</div>` : ""}</form>`
- }</section></div>`
+  <div data-fb-job>${fbJob(f)}</div></section></div>`
      : ""
  }</div>`;
 }
@@ -176,10 +307,13 @@ document.addEventListener("submit", async (ev) => {
   if (!mode) return;
   ev.preventDefault();
   if (form.dataset.busy) return;
+  const page = revision, session = state.token, hash = location.hash;
+  const current = () => form.isConnected && page === revision && session === state.token && hash === location.hash;
   let d = Object.fromEntries(new FormData(form)),
     root = form.closest("[data-cursor]"),
     id = root?.dataset.id,
     kind = ev.submitter?.value;
+  if (root?.dataset.stale) return toast("反馈已变化，请保留未提交的内容，刷新并复核后再操作");
   if (mode === "search")
     return navigate(
       path + "?" + new URLSearchParams(Object.entries(d).filter(([k, v]) => v)),
@@ -194,7 +328,7 @@ document.addEventListener("submit", async (ev) => {
     form.dataset.nonce ||= fbNonce();
     if (mode === "new") {
       let f = await api("/feedback", json({ ...d, nonce: form.dataset.nonce }));
-      if (form.isConnected) navigate("feedback/" + f.id);
+      if (current()) navigate("feedback/" + f.id);
       return;
     }
     if (mode === "reply")
@@ -213,13 +347,21 @@ document.addEventListener("submit", async (ev) => {
             : { ...d, target: +d.target || 0 }),
         }),
       );
-    if (form.isConnected) {
+    if (current()) {
+      if (kind === "批准") {
+        root.dataset.watch = "pending";
+        root.querySelector("[data-feedback-sync]").textContent = "已采纳　已批准，正在创建 Issue";
+        root.querySelector("[data-fb-job]").textContent = "已批准，正在创建 Issue";
+        root.dispatchEvent(new Event("feedback-approved"));
+        return;
+      }
       await renderPage();
+      if (session !== state.token || hash !== location.hash) return;
       if (kind === "保存") $("#fbpreview")?.scrollIntoView({ block: "center" });
-      toast(kind === "批准" ? "已采纳，等待同步" : "已保存");
+      toast("已保存");
     }
   } catch (err) {
-    toast(err.message);
+    if (current()) toast(err.message);
   } finally {
     delete form.dataset.busy;
   }

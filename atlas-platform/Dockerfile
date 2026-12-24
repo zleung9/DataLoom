@@ -5,6 +5,10 @@ COPY apps/api/requirements.txt /app/requirements.txt
 ARG INSTALL_DEPS=0
 RUN if [ "$INSTALL_DEPS" = "1" ]; then pip install --no-cache-dir -r /app/requirements.txt; fi
 COPY apps /app/apps
+COPY pyproject.toml /app/pyproject.toml
+ARG DATALOOM_REVISION=development
+RUN python /app/apps/version.py "$DATALOOM_REVISION"
+LABEL org.opencontainers.image.revision=$DATALOOM_REVISION
 USER root
 RUN id -u atlas >/dev/null 2>&1 || useradd --create-home --uid 10001 atlas && mkdir -p /var/lib/atlas/storage && chown -R atlas:atlas /app /var/lib/atlas
 USER atlas

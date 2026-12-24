@@ -1,4 +1,6 @@
-# DataLoom 0.5.1
+# DataLoom
+
+在工作台打开「API 文档」或访问同源 `/docs`，按任务搜索应用程序编程接口（API）。版本来自 `pyproject.toml`。参见[构建与升级](docs/upgrade.md)、[反馈管理员手册](FEEDBACK.md)和[发布管理员手册](docs/release.md)。
 
 注册后为普通账户，默认三库读写。用户在[我的资源](http://127.0.0.1:28803/#/mine)编辑草稿、主动申请发布或撤回。管理员在[内容审核](http://127.0.0.1:28803/#/review)核验快照，在[用户管理](http://127.0.0.1:28803/#/users)管理各库授权。禁止访问、只读、读写、管理员分别映射 none、viewer、contributor、admin。启用状态独立保存，平台管理员和本人受保护。详见 [传输手册](TRANSFER.md)。
 
