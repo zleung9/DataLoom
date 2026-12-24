@@ -1,0 +1,7 @@
+---
+description: DataLoom 项目规则与方案交接
+alwaysApply: true
+---
+开始任务前先读 @AGENTS.md、@atlas-platform/AGENTS.md、@atlas-platform/docs/agent-workflow.md 和 @atlas-platform/docs/agent-templates.md。
+
+方案智能体交付版本化提示词后停止。执行智能体须为另一独立实例，核对交接与授权后才能修改。缺少交接或无法读取规则时仅做只读分析。禁止公开内部讨论或敏感数据。

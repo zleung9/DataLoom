@@ -10,6 +10,14 @@ DataLoom 0.5.1 统一管理 Polymer、Literature 和 Bench 的科研数据、文
 
 运行项目命令前请进入 `atlas-platform/`。仓库不包含生产数据、内部部署记录、密钥或旧平台归档。默认 Docker 构建依赖已有的 `atlas-poly:sso` 基础镜像。
 
+## 智能体协作
+
+开发前先读 [仓库入口](AGENTS.md)。用户与方案智能体讨论需求，由方案方整理成可独立执行的提示词，再交给另一智能体实施、测试和交付。只有 Issue 而没有可信交接时，先做只读分析。
+
+[开发守则](atlas-platform/AGENTS.md) · [执行手册](atlas-platform/docs/agent-workflow.md) · [提示词与验收模板](atlas-platform/docs/agent-templates.md)
+
+新接入的工具若不支持仓库指令，请在启动配置中显式加载上述文件。文件提供操作规则，实际写入和发布权限仍由仓库及部署环境控制。
+
 ## 旧平台迁移配置
 
 只在需要对接旧平台时设置以下环境变量。
