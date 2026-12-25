@@ -7,11 +7,19 @@ const pubStates = {
   failed: "发布失败",
   publishing: "发布中",
 };
+const postStates = {
+  pending: "待复核",
+  approved: "已通过",
+  rejected: "未通过",
+};
 const operations = {
   submit: "申请发布",
   withdraw: "撤回",
   reject: "驳回",
   publish: "通过",
+  autopublish: "自动发布",
+  postapprove: "复核通过",
+  postreject: "复核不通过",
   hide: "下架",
   restore: "恢复",
   edit: "修改草稿",
@@ -154,11 +162,7 @@ async function publicationPage() {
     ms = modules.filter((x) =>
       review ? state.user.modules[x] === "admin" : visibleModule(x),
     ),
-    status = query.has("state")
-      ? get("state")
-      : review && !get("job")
-        ? "review"
-        : "";
+    status = get("state");
   const url =
     "/publications?" +
     params({
@@ -166,6 +170,7 @@ async function publicationPage() {
       applications: m === "applications",
       module: m && m !== "applications" ? m : get("module"),
       state: status === "all" ? "" : status,
+      post_review: review ? get("post_review") : "",
     });
   setupSelection(url);
   const d = await api(url);
@@ -192,6 +197,7 @@ async function publicationPage() {
       ) +
       (review
         ? input("author", "上传人") +
+          select("post_review", "事后审核", Object.entries(postStates)) +
           ["since", "until"]
             .map(
               (k, i) =>
@@ -207,8 +213,16 @@ async function publicationPage() {
         : ""),
   );
   const buttons = review
-    ? ["publish", "reject", "hide", "restore", "classify"]
-    : ["submit", "withdraw"];
+    ? [
+        "publish",
+        "reject",
+        "postapprove",
+        "postreject",
+        "hide",
+        "restore",
+        "classify",
+      ]
+    : [];
   const rows = d.items.map((j) => {
     const s = j.state,
       t = j.spec,
@@ -219,7 +233,12 @@ async function publicationPage() {
       ops = review
         ? {
             review: ["publish", "reject", "classify"],
-            published: t.target ? [] : ["hide"],
+            published: [
+              ...(t.target ? [] : ["hide"]),
+              ...(j.post_review && j.post_review.status === "pending"
+                ? ["postapprove", "postreject"]
+                : []),
+            ],
             hidden: ["restore"],
             failed: ["publish", "reject"],
             publishing: ["publish"],
@@ -228,11 +247,18 @@ async function publicationPage() {
           }[s] || []
         : canUpload(j.module)
           ? editable
-            ? ["submit", "edit", "cancel"]
-            : s === "review"
-              ? ["withdraw"]
-              : []
+            ? ["edit", "cancel"]
+            : []
           : [];
+    const post = j.post_review;
+    const postCell = post
+      ? '<span class="post ' +
+        post.status +
+        '">' +
+        (postStates[post.status] || esc(post.status)) +
+        "</span>" +
+        (post.reason ? "<p>" + esc(post.reason) + "</p>" : "")
+      : "—";
     const files = t.files
       .map(
         (f) =>
@@ -343,6 +369,7 @@ async function publicationPage() {
       esc(j.username),
       j.submitted_at ? date(j.submitted_at) : "—",
       '<span class="pub ' + s + '">' + pubStates[s] + "</span>",
+      postCell,
       ops.map((o) => button(o, j.id, j.revision)).join(" ") +
         links +
         " " +
@@ -359,8 +386,8 @@ async function publicationPage() {
     title(
       labels[parts[0]],
       review
-        ? "通过后向有读取权限的用户开放。下架和恢复作用于整项资源。"
-        : "校验后先保存草稿。申请发布并通过审核后，其他读者才能看到。",
+        ? "默认列出待复核项。复核通过不改变资源；复核不通过会立即下架并打回作者草稿，原因对上传者可见。"
+        : "校验通过后直接发布。管理员会在内容审核页做事后复核，不通过时资源下架并回到草稿。",
       link("center", "传输中心", "secondary"),
     ) +
     nav +
@@ -375,6 +402,7 @@ async function publicationPage() {
         "上传人",
         "提交时间",
         "状态",
+        "事后审核",
         "操作",
       ],
       rows,
@@ -485,8 +513,7 @@ async function executeCommand(cmd) {
     [...bad, ...skip]
       .map((x) => "<p>" + esc(x.id) + " · " + esc(x.reason) + "</p>")
       .join("");
-  if (ok && cmd.action === "submit")
-    toast("已提交审核，审核通过前仅你和审核管理员可见");
+  if (ok && cmd.action === "postreject") toast("已下架并打回作者草稿");
 }
 app.addEventListener("click", async (ev) => {
   const b = ev.target.closest(
@@ -581,7 +608,7 @@ app.addEventListener("click", async (ev) => {
         ? labels[field] + "改为" + roleNames[v]
         : $("[name=field]").selectedOptions[0].textContent;
     }
-    if (["reject", "hide"].includes(action)) {
+    if (["reject", "hide", "postreject"].includes(action)) {
       cmd.reason = prompt("请填写具体原因（作者可见）");
       if (!cmd.reason) return;
     }

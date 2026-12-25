@@ -52,7 +52,15 @@ def transition(api, db, user, j, action, rev, reason="", metadata=None):
     scopes = api.module_scopes(db, user, m)
     admin = "admin" in scopes
     require("upload" in scopes and (admin or user.id == owner), "无操作权限", 403)
-    if action in ("publish", "reject", "hide", "restore", "classify"):
+    if action in (
+        "publish",
+        "reject",
+        "hide",
+        "restore",
+        "classify",
+        "postapprove",
+        "postreject",
+    ):
         require(admin, "仅管理员可审核", 403)
     if action in ("submit", "withdraw", "validate"):
         require(user.id == owner, "仅作者可操作", 403)
@@ -69,11 +77,13 @@ def transition(api, db, user, j, action, rev, reason="", metadata=None):
         return jobs.public(j)
     require(rev == j["revision"], "版本已变更，请刷新", 409)
     rules = {
-        "validate": ["uploaded", "invalid"],
+        "validate": ["uploaded", "invalid", "failed"],
         "submit": ["draft", "rejected"],
         "withdraw": ["review"],
         "reject": ["review", "failed"],
         "publish": ["review", "failed", "publishing"],
+        "postapprove": ["published"],
+        "postreject": ["published"],
         "cancel": ["uploading", "uploaded", "invalid", "draft", "rejected"],
         "edit": ["draft", "rejected"],
         "classify": ["draft", "review", "rejected"],
@@ -82,7 +92,7 @@ def transition(api, db, user, j, action, rev, reason="", metadata=None):
     }
     require(s in rules.get(action, []), "当前状态不允许此操作，请刷新", 409)
     reason = reason.strip()
-    if action in ("reject", "hide"):
+    if action in ("reject", "hide", "postreject"):
         require(len(reason) >= 2, "请填写具体原因")
     state = {
         "withdraw": "draft",
@@ -92,6 +102,8 @@ def transition(api, db, user, j, action, rev, reason="", metadata=None):
         "restore": "published",
         "submit": "review",
         "publish": "published",
+        "postapprove": "published",
+        "postreject": "draft",
     }.get(action, "draft")
     spec = j["spec"]
     target = spec.get("target")
@@ -103,6 +115,27 @@ def transition(api, db, user, j, action, rev, reason="", metadata=None):
                 dict(j=jid, v=rev),
             )
             require(not pending, "版本正在同步，请刷新", 409)
+    if action in ("postapprove", "postreject"):
+        ingest.lock(db, "visibility-" + m + rid)
+        if action == "postreject":
+            if m == "polymer":
+                with api.PolymerEngine.begin() as c:
+                    c.execute(
+                        text(
+                            "insert into dl_hidden values(:r,:j) on conflict do nothing"
+                        ),
+                        dict(r=rid, j=jid),
+                    )
+                    receipt(c, j, action, user.id, reason, j["result"])
+            db.execute(
+                text(
+                    "insert into dl_hidden values(:m,:r,:j) on conflict do nothing"
+                ),
+                dict(m=m, r=rid, j=jid),
+            )
+        review(db, jid, m, "rejected" if action == "postreject" else "approved",
+               user.id, reason)
+        return record(db, j, user.id, action, state, reason)
     if action in ("hide", "restore"):
         ingest.lock(db, "visibility-" + m + rid)
         require(not target, "请在资源首版上管理整项可见性", 409)
@@ -204,16 +237,122 @@ def transition(api, db, user, j, action, rev, reason="", metadata=None):
         transition(
             api, db, user, old, "cancel", spec["prior_revision"], "文件替换为 " + jid
         )
+    if action == "validate":
+        record(db, j, user.id, "validate", "draft", reason)
+        return autopublish(api, db, j)
     return record(db, j, user.id, action, state, reason)
 
 
-def record(db, j, actor, action, state, reason):
+def autopublish(api, db, j):
+    """Publish a validated upload as its author through the full release path."""
+    try:
+        with db.begin_nested():
+            release(api, db, j)
+    except HTTPException as exc:
+        detail = str(exc.detail)
+        return record(db, j, j["owner_id"], "autopublish", "failed", detail, detail)
+    review(db, j["id"], j["module"], "pending")
+    return record(db, j, j["owner_id"], "autopublish", "published", "direct")
+
+
+def release(api, db, j):
+    owner, m, jid = j["owner_id"], j["module"], j["id"]
+    require(
+        "upload" in api.module_scopes(db, db.get(api.User, owner), m),
+        "作者已失去上传权限，请联系管理员",
+        403,
+    )
+    spec = j["spec"]
+    target = spec.get("target")
+    rid = j["result"].get("resource_id") or target or jid
+    if m == "polymer":
+        with api.PolymerEngine.connect() as c:
+            pending = c.scalar(
+                text("select 1 from dl_receipts where job=:j and revision=:v"),
+                dict(j=jid, v=j["revision"]),
+            )
+        require(not pending, "版本正在同步，请刷新", 409)
+        ingest.lock(db, "visibility-" + m + rid)
+    if target:
+        ingest.lock(db, "visibility-" + m + target)
+        available(api, db, m, target)
+        if m == "literature" and "parent_files" in spec:
+            require(
+                spec["parent_files"]
+                == list(
+                    db.scalars(
+                        text(
+                            "select id from atlas_literature.live_files where paper_id=:r order by id"
+                        ),
+                        dict(r=target),
+                    )
+                ),
+                "原文版本已变化，需重新申请",
+                409,
+            )
+    j["actor"] = owner
+    result = ingest.run(api, db, j, True)
+    if m == "polymer":
+        with api.PolymerEngine.begin() as c:
+            # reconcile() compares dl_receipts.action with the recorded event.
+            c.execute(
+                text(
+                    "update dl_receipts set action='autopublish' where job=:j and revision=:v"
+                ),
+                dict(j=jid, v=j["revision"]),
+            )
+    j["result"] = result
+    return result
+
+
+def review(db, jid, module, status, actor=None, reason=""):
+    row = db.scalar(
+        text("select 1 from dl_postreview where job=:j"), dict(j=jid)
+    )
+    if row:
+        db.execute(
+            text(
+                """update dl_postreview set module=:m,status=:s,actor=:a,reason=:r,
+                stamp=now() where job=:j"""
+            ),
+            dict(j=jid, m=module, s=status, a=actor, r=reason),
+        )
+    else:
+        db.execute(
+            text(
+                """insert into dl_postreview(job,module,status,actor,reason,stamp)
+                values(:j,:m,:s,:a,:r,now())"""
+            ),
+            dict(j=jid, m=module, s=status, a=actor, r=reason),
+        )
+
+
+def postreview(db, jid):
+    row = (
+        db.execute(
+            text(
+                "select job,module,status,actor,reason,stamp from dl_postreview where job=:j"
+            ),
+            dict(j=jid),
+        )
+        .mappings()
+        .first()
+    )
+    return dict(row) if row else None
+
+
+def record(db, j, actor, action, state, reason, error=""):
     spec = j["spec"]
     jid = j["id"]
     if action == "submit":
         j["submitted_at"] = datetime.now(timezone.utc)
     j["revision"] += 1
-    jobs.save(db, j, state, reason if action in ("reject", "hide") else "")
+    jobs.save(
+        db,
+        j,
+        state,
+        error or (reason if action in ("reject", "hide", "postreject") else ""),
+    )
     db.execute(
         text(
             "update transfer_jobs set revision=:revision,submitted_at=:submitted_at where id=:id"
@@ -396,12 +535,19 @@ def attach(r, api):
         until: date | None = None,
         job: str = "",
         applications: bool = False,
+        post_review: str = "",
         offset: int = 0,
         limit: int = 20,
         targets: bool = False,
         db=Db,
     ):
         u = actor(request, db)
+        require(
+            not post_review or post_review in ("pending", "approved", "rejected"),
+            "事后审核状态无效",
+        )
+        if review and not post_review and not state:
+            post_review = "pending"
         allowed = [
             m
             for m in api.MODULES
@@ -423,6 +569,9 @@ def attach(r, api):
                 args[k] = v
         if applications:
             sql += " and (submitted_at is not null or state in ('review','published','hidden','rejected'))"
+        if post_review:
+            sql += " and exists(select 1 from dl_postreview pr where pr.job=j.id and pr.status=:post_review)"
+            args["post_review"] = post_review
         if since:
             sql += " and coalesce(submitted_at,j.updated_at)>=:since"
             args["since"] = since
@@ -439,6 +588,7 @@ def attach(r, api):
         data = page(db, sql, "j.updated_at desc,j.id", args, limit, offset)
         data["items"] = [jobs.public(j) for j in data["items"]]
         for j in data["items"]:
+            j["post_review"] = postreview(db, j["id"])
             j["changes"] = [
                 dict(x)
                 for x in db.execute(
@@ -490,6 +640,8 @@ def attach(r, api):
                 "hide",
                 "restore",
                 "grant",
+                "postapprove",
+                "postreject",
             ),
             "无效操作",
         )

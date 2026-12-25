@@ -347,7 +347,10 @@ def attach(r, api):
             "无权查看任务",
             403,
         )
-        return public(j)
+        out = public(j)
+        if kind == "upload":
+            out["post_review"] = publication.postreview(db, jid)
+        return out
 
     @r.get("/uploads/{jid}")
     def upload_status(jid: str, request: Request, db=Db):
@@ -436,6 +439,8 @@ def attach(r, api):
             "cancel",
             "restore",
             "hide",
+            "postapprove",
+            "postreject",
         ],
         request: Request,
         revision: int | None = None,
@@ -447,7 +452,14 @@ def attach(r, api):
             api, db, request, m, "upload", "job-" + action, jid, jid
         ) as event:
             j = fetch(db, jid, True)
-            review = action in ("publish", "reject", "hide", "restore")
+            review = action in (
+                "publish",
+                "reject",
+                "hide",
+                "restore",
+                "postapprove",
+                "postreject",
+            )
             access(api, db, j, event, review)
             if review:
                 api.require_scope(db.get(api.ApiKey, event.api_key_id), m, "admin")
