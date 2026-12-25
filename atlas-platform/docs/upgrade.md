@@ -2,7 +2,12 @@
 
 ## v0.6.1 迁移说明
 
-v0.6.1 新增 [`migrations/013_postreview.sql`](../migrations/013_postreview.sql)，只创建事后审核表 `dl_postreview` 与索引，不改现有表结构。目标数据库为主库（应用使用的 PostgreSQL 库）；按版本顺序在 `011`、`012` 之后执行。执行前备份主库并核对 `dl_postreview` 不存在；执行后确认表、索引和 `transfer_jobs` 计数不变。回滚脚本为 [`migrations/rollback/013_postreview.sql`](../migrations/rollback/013_postreview.sql)，回滚前先导出 `dl_postreview`；删除表会丢失审核结论，已直发资源仍保持发布状态。
+v0.6.1 新增两个迁移，均作用于主库（应用使用的 PostgreSQL 库），只新增表与索引，不改现有表结构：
+
+1. [`migrations/013_postreview.sql`](../migrations/013_postreview.sql)：创建事后审核表 `dl_postreview` 与索引。执行前备份主库并核对表不存在；执行后确认表、索引与 `transfer_jobs` 计数不变。
+2. [`migrations/014_resource_tags.sql`](../migrations/014_resource_tags.sql)：创建归类标签表 `dl_resource_tags`、索引与 7 条初始标签（高分子、大语言模型、单分子、分子筛、电池、硅基高分子、其它）。
+
+按 013、014 顺序在 `011`、`012` 之后执行，两者都在同一主库；已有迁移不重放。回滚脚本位于 `migrations/rollback/`，回滚前先导出 `dl_postreview` 与 `dl_resource_tags`：删除表会丢失审核结论和标签清单，已直发资源仍保持发布状态，文献题录位于既有 JSONB 元数据中不受影响。
 
 ## 准备受审源码
 
@@ -86,3 +91,10 @@ python -m scripts.release run "$VERSION"
 ```
 
 首条只读，第二条验证并登记，退出码 4 表示证据不完整、权限不符或存在冲突。最后一条仍受独立开关限制。验收后登记前中断可重新执行前两条，已写回执会由受权的定时补偿任务接续。撤销记录阻止回退后自动追发。不要直接编辑队列。按发布手册复核正式链接、标签、正文和 Latest。发布失败保留已上线版本，单独恢复发布。
+
+## 从 0.6.0 升级到 0.6.1
+
+1. 依赖：文献题录识别新增 `pypdf`（BSD，纯 Python，无需系统库）。`pyproject.toml`、`requirements.txt` 和 `uv.lock` 已同步声明；基础镜像未预装依赖时，用 `--build-arg INSTALL_DEPS=1` 从已验证的离线源安装。
+2. 迁移：在主库依次执行 `013_postreview.sql`、`014_resource_tags.sql`。两者只新增表与索引，不改动 `transfer_jobs`、`papers` 既有列；已有迁移不重放。执行后核对 `dl_postreview` 为空、`dl_resource_tags` 恰有 7 条标签。
+3. 回滚：代码回滚到 v0.6.0 镜像即可；数据回滚前先导出 `dl_postreview` 与 `dl_resource_tags`，再执行 `migrations/rollback/014_resource_tags.sql` 与 `rollback/013_postreview.sql`。文献题录与标签字段位于既有 JSONB 元数据中，回滚镜像后仍可读。
+4. 验收：上传数据集并在校验后确认直接可见，管理员在内容审核页通过或不通过（不通过应下架并回到草稿）；上传带完整题录和不带题录的合成 PDF，核对题录自动识别、标签必选、多篇逐篇结果和“我的资源”单行展开；标签写接口须用普通账号复核 403。
