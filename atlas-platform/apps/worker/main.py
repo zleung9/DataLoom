@@ -15,6 +15,7 @@ from apps.api.modules import batches, jobs, publication
 from apps.api.modules.common import one
 from apps.api.modules.ingest import obj, require
 from apps.api.services import storage
+from apps.worker import enrich
 
 
 def pack(db, j, z):
@@ -300,6 +301,7 @@ if __name__ == "__main__":
             publication.reconcile(api)
             with api.SessionLocal.begin() as db:
                 publication.once(api, db)
+            enrich.once(api)
             cleanup()
             if not once():
                 stop.wait(2)

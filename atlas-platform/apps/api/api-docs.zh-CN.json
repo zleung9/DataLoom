@@ -39,6 +39,10 @@
     {
       "name": "旧版批次",
       "description": "供已有聚合物批次脚本查阅。新项目建议使用统一上传与资源审核流程。"
+    },
+    {
+      "name": "文献题录联网识别",
+      "description": "平台管理员控制是否把 DOI、arXiv 标识符或书目字段发往 Crossref 与 arXiv，并核对出站审计。默认关闭。"
     }
   ],
   "operations": {
@@ -744,6 +748,42 @@
       "access": "已停用 · 409",
       "deprecated": true,
       "auth": "public"
+    },
+    "GET /api/v1/metadata/config": {
+      "tags": [
+        "文献题录联网识别"
+      ],
+      "summary": "查看联网识别配置",
+      "description": "仅平台管理员可读取。返回隐私级别、联系邮箱、匹配阈值、最近 24 小时出站请求数、主机白名单与缓存有效期。级别 L0 表示关闭且不产生任何出站连接；L1 只发送 DOI 或 arXiv ID；L2 在本地没有标识符时发送题目、第一作者姓氏和年份。",
+      "access": "平台管理员登录会话",
+      "auth": "session"
+    },
+    "PATCH /api/v1/metadata/config": {
+      "tags": [
+        "文献题录联网识别"
+      ],
+      "summary": "修改联网识别配置",
+      "description": "仅平台管理员可修改。可调整隐私级别（0 至 2）、联系邮箱和匹配阈值（0 至 1）。保存后下一次识别立即按新配置执行，并写入一条配置审计记录。邮箱用于 Crossref 的礼貌请求头；留空时使用占位地址。",
+      "access": "平台管理员登录会话",
+      "auth": "session"
+    },
+    "GET /api/v1/metadata/audit": {
+      "tags": [
+        "文献题录联网识别"
+      ],
+      "summary": "分页查看出站审计",
+      "description": "仅平台管理员可读取。按时间倒序返回主机、查询类型、状态、耗时、DOI 的 SHA-256 与补充说明，不含文献题目、作者列表或 PDF 内容。可用 limit 与 offset 分页；缓存命中不会新增记录。",
+      "access": "平台管理员登录会话",
+      "auth": "session"
+    },
+    "POST /api/v1/metadata/enrich/{paper_id}": {
+      "tags": [
+        "文献题录联网识别"
+      ],
+      "summary": "重新识别一篇文献",
+      "description": "作者本人或平台管理员可触发。按当前配置同步查询一次 Crossref 或 arXiv；命中且通过阈值时覆盖题录并保留本地快照，DOI 与其他条目冲突时不覆盖。返回 status、来源与置信度。级别为 L0 时直接返回 skipped；网络失败保留本地题录，稍后可由 Worker 重试。",
+      "access": "文献作者或平台管理员登录会话",
+      "auth": "session"
     }
   }
 }

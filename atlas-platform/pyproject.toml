@@ -18,6 +18,9 @@ test = ["pytest>=8,<9", "httpx>=0.27,<1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+  "network: 手工执行的真实网络测试，默认不参与离线回归"
+]
 
 [tool.setuptools.packages.find]
 include = ["apps*"]

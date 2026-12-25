@@ -163,6 +163,7 @@ async function publicationPage() {
       review ? state.user.modules[x] === "admin" : visibleModule(x),
     ),
     status = get("state");
+  if (review && get("tab") === "metadata") return metadataAdminPage();
   const url =
     "/publications?" +
     params({
@@ -175,7 +176,7 @@ async function publicationPage() {
   setupSelection(url);
   const d = await api(url);
   const nav = review
-    ? ""
+    ? metadataTabs()
     : tabs([
         ["mine", "全部"],
         ...ms.map((x) => [
@@ -431,6 +432,95 @@ async function publicationPage() {
     pager(d)
   );
 }
+
+function metadataTabs() {
+  const audit = get("tab") === "metadata";
+  return `<nav class="tabs">${link(
+    "review",
+    "内容审核",
+    audit ? "" : "on",
+  )}${link("review?tab=metadata", "题录联网识别", audit ? "on" : "")}</nav>`;
+}
+
+async function metadataAdminPage() {
+  if (state.user.role !== "admin")
+    return panel("需要平台管理员", "只有平台管理员可以查看和修改联网识别配置。");
+  const [config, audit] = await Promise.all([
+    api("/metadata/config"),
+    api("/metadata/audit?" + params()),
+  ]);
+  const levelOptions = config.levels
+    .map(
+      (item) =>
+        `<option value="${item.level}" ${item.level === config.level ? "selected" : ""}>L${item.level} · ${esc(item.name)}（发送：${esc(item.outbound)}）</option>`,
+    )
+    .join("");
+  const source = (v) =>
+    ({ doi: "DOI", arxiv: "arXiv", bibliographic: "书目", config: "配置" })[v] ||
+    esc(v);
+  return (
+    title(
+      "题录联网识别",
+      "默认关闭。开启后由后台 Worker 异步查询 Crossref 或 arXiv，命中时用权威记录覆盖题录；失败不影响文献发布。",
+      link("review", "返回内容审核", "secondary"),
+    ) +
+    metadataTabs() +
+    panel(
+      "当前配置",
+      `<form data-meta-config><div class="meta-grid"><label>隐私级别<select name="level">${levelOptions}</select></label><label>联系邮箱<input name="mailto" maxlength="200" value="${esc(config.mailto)}" placeholder="noreply@dataloom.invalid"></label><label>匹配阈值<input name="threshold" type="number" min="0" max="1" step="0.01" value="${esc(config.threshold)}"></label></div><p class="meta">主机白名单：${config.hosts.map((h) => `<code>${esc(h)}</code>`).join("、")}。等级 L1 只发送 DOI 或 arXiv ID；L2 在无标识符时发送题目、第一作者姓氏和年份。审计只保存主机、查询类型、状态、耗时与 DOI 的 SHA-256，不保存题目与正文。</p><div class="chips"><button class="primary">保存并立即生效</button><span role="status" id="meta-config-status"></span></div></form>`,
+    ) +
+    panel(
+      "最近 24 小时",
+      `<p>出站请求 <strong>${num(config.outbound_24h)}</strong> 次。<span class="meta">缓存命中不计入出站，也不重复写审计；正结果缓存 30 天，未命中缓存 1 天。</span></p>`,
+    ) +
+    panel(
+      "审计记录",
+      (audit.items.length
+        ? table(
+            ["时间", "主机", "查询", "状态", "耗时", "DOI 摘要"],
+            audit.items.map((row) => [
+              date(row.stamp),
+              esc(row.host),
+              source(row.query_type),
+              esc(row.status) +
+                (row.detail ? `<div class="meta">${esc(row.detail)}</div>` : ""),
+              row.duration_ms == null ? "—" : num(row.duration_ms) + " ms",
+              row.query_hash
+                ? `<code>${esc(String(row.query_hash).slice(0, 16))}…</code>`
+                : "—",
+            ]),
+          ) + pager(audit)
+        : empty("暂无出站记录。")) +
+        '<p class="meta">审计不包含文献题目、作者列表或 PDF 内容。</p>',
+    )
+  );
+}
+
+app.addEventListener("submit", async (ev) => {
+  const form = ev.target.closest("[data-meta-config]");
+  if (!form) return;
+  ev.preventDefault();
+  const button = form.querySelector("button.primary"),
+    status = form.querySelector("[role=status]"),
+    body = {
+      level: +form.elements.level.value,
+      mailto: form.elements.mailto.value.trim(),
+      threshold: +form.elements.threshold.value,
+    };
+  button.disabled = true;
+  status.textContent = "正在保存…";
+  try {
+    const saved = await api("/metadata/config", json(body, "PATCH"));
+    status.textContent =
+      "已保存，当前 L" + saved.level + "，下一次识别立即按新配置执行。";
+    toast("联网识别配置已更新");
+  } catch (err) {
+    status.textContent = "";
+    toast(err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 function countChosen() {
   const n = $("#chosen");
   if (n) n.textContent = "已选 " + chosen.size + " · 排除 " + excluded.size;

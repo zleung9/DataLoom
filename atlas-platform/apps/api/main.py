@@ -1414,10 +1414,11 @@ def transfers(
     return paged(db, query, limit, offset, serialize)
 
 
-from apps.api.modules import feedback, tags
+from apps.api.modules import feedback, metadata, tags
 
 app.include_router(feedback.router(sys.modules[__name__]))
 app.include_router(tags.router(sys.modules[__name__]))
+app.include_router(metadata.router(sys.modules[__name__]))
 app.include_router(router(sys.modules[__name__]))
 
 # Declare bearer authorization without letting documentation dependencies

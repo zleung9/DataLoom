@@ -8,6 +8,7 @@ from sqlalchemy import text
 from . import jobs, ingest
 from .common import page, pattern
 from .ingest import require
+from ..services import resolver
 
 
 class Item(BaseModel):
@@ -252,7 +253,14 @@ def autopublish(api, db, j):
         detail = str(exc.detail)
         return record(db, j, j["owner_id"], "autopublish", "failed", detail, detail)
     review(db, j["id"], j["module"], "pending")
-    return record(db, j, j["owner_id"], "autopublish", "published", "direct")
+    published = record(db, j, j["owner_id"], "autopublish", "published", "direct")
+    if j["module"] == "literature":
+        paper_id = (j.get("result") or {}).get("resource_id")
+        if paper_id:
+            # Missing migration 015 must never turn a successful publish into
+            # a failure; enqueue() absorbs that case.
+            resolver.enqueue(db, j["id"], paper_id)
+    return published
 
 
 def release(api, db, j):
