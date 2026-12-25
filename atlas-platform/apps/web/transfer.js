@@ -559,7 +559,15 @@ app.addEventListener("submit", async (ev) => {
         return;
       }
       const j = await deskUpload(form, m, fd, out);
-      toast(m === "literature" ? savedLabel(j) : "已保存为私人草稿");
+      toast(
+        j.state === "published"
+          ? m === "literature"
+            ? savedLabel(j)
+            : "已发布"
+          : m === "literature"
+            ? savedLabel(j)
+            : "已保存为私人草稿",
+      );
       navigate("mine?job=" + j.id);
       return;
     } else {
