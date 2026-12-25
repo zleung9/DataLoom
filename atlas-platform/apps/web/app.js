@@ -953,6 +953,14 @@ async function literature() {
     api("/" + root),
     api("/" + root + "/files?limit=100"),
   ]);
+  const metaSource =
+    { crossref: "Crossref", arxiv: "arXiv" }[x.meta_source] || "本地识别";
+  const confidenceValue = x.confidence || x.detected_confidence;
+  const confidence = confidenceValue
+    ? Number.isFinite(+confidenceValue)
+      ? "置信度 " + Math.round(+confidenceValue * 100) + "%"
+      : "本地置信度 " + confidenceValue
+    : "";
   const controls = files.items
     .filter((f) => ["application/pdf", "text/markdown"].includes(f.media_type))
     .map((f) =>
@@ -972,7 +980,7 @@ async function literature() {
     jobLinks("literature", id) +
     panel(
       "论文信息",
-      `<p>${fmt(x.venue)}　·　${fmt(x.year)}　·　${fmt(x.category)}　·　编号 ${esc(x.id)}</p><p>DOI　${fmt(x.doi)}　 来源　${fmt(x.source)}</p><details><summary>摘要</summary>${rich(x.abstract || "原目录没有收录摘要")}</details>`,
+      `<div class="metadata-line"><span class="meta-source">${esc(metaSource)}</span>${confidence ? `<span class="meta-confidence">${esc(confidence)}</span>` : ""}<button class="secondary" data-metadata-retry="${esc(x.id)}">重新识别</button></div><p class="meta">重新识别会按管理员设置的隐私级别，向 Crossref 或 arXiv 发送 DOI、arXiv 标识符或书目字段（题目、第一作者姓氏、年份），不发送 PDF 和正文。</p><p>${fmt(x.venue)}　·　${fmt(x.year)}　·　${fmt(x.category)}　·　编号 ${esc(x.id)}</p><p>DOI　${fmt(x.doi)}　 来源　${fmt(x.source)}</p><details><summary>摘要</summary>${rich(x.abstract || "原目录没有收录摘要")}</details>`,
     ) +
     panel(
       "原文与 Markdown",
@@ -1517,6 +1525,33 @@ app.addEventListener("submit", async (ev) => {
 app.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button");
   if (!btn) return;
+  if (btn.dataset.metadataRetry) {
+    const text = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "正在识别…";
+    try {
+      const r = await api(
+        "/metadata/enrich/" + encodeURIComponent(btn.dataset.metadataRetry),
+        { method: "POST" },
+      );
+      toast(
+        r.status === "ok"
+          ? "题录已由 " + (r.source === "arxiv" ? "arXiv" : "Crossref") + " 补全"
+          : r.status === "doi_conflict"
+            ? "疑似重复：该 DOI 已属于其他条目，未覆盖"
+            : r.status === "skipped" && r.reason === "level0"
+              ? "联网识别当前关闭，请在内容审核的“题录联网识别”中开启"
+              : "未找到匹配记录，已保留本地题录",
+      );
+      if (r.status === "ok") await renderPage();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = text;
+    }
+    return;
+  }
   if (btn.id === "refresh-access") return loadApp();
   if (btn.dataset.readonly) {
     const form = btn.form;

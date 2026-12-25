@@ -2,7 +2,9 @@ from sqlalchemy import text
 from .common import one, page, pattern
 
 FIELDS = """id,doi,title,authors,source,metadata->>'venue' as venue,metadata->>'year' as year,
- metadata->>'category' as category,metadata->>'has_md'='true' as has_md"""
+ metadata->>'category' as category,metadata->>'has_md'='true' as has_md,
+ metadata->>'source' as meta_source,metadata->>'confidence' as confidence,
+ metadata->'detected'->>'confidence' as detected_confidence"""
 TABLE = "atlas_literature.live_papers"
 
 

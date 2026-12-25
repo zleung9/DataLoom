@@ -2,12 +2,13 @@
 
 ## v0.6.1 迁移说明
 
-v0.6.1 新增两个迁移，均作用于主库（应用使用的 PostgreSQL 库），只新增表与索引，不改现有表结构：
+v0.6.1 新增三个迁移，均作用于主库（应用使用的 PostgreSQL 库），只新增表与索引，不改现有表结构：
 
 1. [`migrations/013_postreview.sql`](../migrations/013_postreview.sql)：创建事后审核表 `dl_postreview` 与索引。执行前备份主库并核对表不存在；执行后确认表、索引与 `transfer_jobs` 计数不变。
 2. [`migrations/014_resource_tags.sql`](../migrations/014_resource_tags.sql)：创建归类标签表 `dl_resource_tags`、索引与 7 条初始标签（高分子、大语言模型、单分子、分子筛、电池、硅基高分子、其它）。
+3. [`migrations/015_metadata_resolver.sql`](../migrations/015_metadata_resolver.sql)：创建联网识别队列表 `dl_meta_queue`、缓存表 `dl_meta_cache`、出站审计表 `dl_meta_audit` 与配置表 `dl_flags`；写入 `metadata.resolve.level=0`、`metadata.resolve.mailto=''`、`metadata.match.threshold=0.92` 三个初值。迁移后默认关闭，不产生出站请求。
 
-按 013、014 顺序在 `011`、`012` 之后执行，两者都在同一主库；已有迁移不重放。回滚脚本位于 `migrations/rollback/`，回滚前先导出 `dl_postreview` 与 `dl_resource_tags`：删除表会丢失审核结论和标签清单，已直发资源仍保持发布状态，文献题录位于既有 JSONB 元数据中不受影响。
+按 013、014、015 顺序在 `011`、`012` 之后执行，三者都在同一主库；已有迁移不重放。回滚脚本位于 `migrations/rollback/`，回滚前先导出 `dl_postreview`、`dl_resource_tags` 与 `dl_meta_audit`：删除表会丢失审核结论、标签清单与出站审计，已直发资源仍保持发布状态；已补全的题录保存在 `papers.metadata` 中，回退代码后仍可读。
 
 ## 准备受审源码
 
@@ -95,6 +96,8 @@ python -m scripts.release run "$VERSION"
 ## 从 0.6.0 升级到 0.6.1
 
 1. 依赖：文献题录识别新增 `pypdf`（BSD，纯 Python，无需系统库）。`pyproject.toml`、`requirements.txt` 和 `uv.lock` 已同步声明；基础镜像未预装依赖时，用 `--build-arg INSTALL_DEPS=1` 从已验证的离线源安装。
-2. 迁移：在主库依次执行 `013_postreview.sql`、`014_resource_tags.sql`。两者只新增表与索引，不改动 `transfer_jobs`、`papers` 既有列；已有迁移不重放。执行后核对 `dl_postreview` 为空、`dl_resource_tags` 恰有 7 条标签。
-3. 回滚：代码回滚到 v0.6.0 镜像即可；数据回滚前先导出 `dl_postreview` 与 `dl_resource_tags`，再执行 `migrations/rollback/014_resource_tags.sql` 与 `rollback/013_postreview.sql`。文献题录与标签字段位于既有 JSONB 元数据中，回滚镜像后仍可读。
-4. 验收：上传数据集并在校验后确认直接可见，管理员在内容审核页通过或不通过（不通过应下架并回到草稿）；上传带完整题录和不带题录的合成 PDF，核对题录自动识别、标签必选、多篇逐篇结果和“我的资源”单行展开；标签写接口须用普通账号复核 403。
+2. 迁移：在主库依次执行 `013_postreview.sql`、`014_resource_tags.sql`、`015_metadata_resolver.sql`。三者只新增表与索引，不改动 `transfer_jobs`、`papers` 既有列；已有迁移不重放。执行后核对 `dl_postreview` 为空、`dl_resource_tags` 恰有 7 条标签、`dl_flags` 恰有 3 条配置且级别为 0。
+3. 开关：联网识别上线默认 L0（关闭）。平台管理员在“内容审核”→“题录联网识别”切换到 L1 或 L2 后才产生第一个出站请求；切换前建议填好联系邮箱。切换即时生效，无需重启应用或 Worker。关闭级别后保留已补全题录，Worker 不再发起查询；已排队的任务会标记为 skipped。
+4. 网络：只需从部署容器放通 `api.crossref.org:443`、`export.arxiv.org:443`、`api.datacite.org:443`。客户端不允许跟随重定向，也不接受请求参数提供的地址。若出口需要代理，配置 `HTTPS_PROXY`，不要用 `NO_PROXY` 放行任意目标。
+5. 回滚：代码回滚到 v0.6.0 镜像即可；数据回滚前先导出 `dl_postreview`、`dl_resource_tags` 与 `dl_meta_audit`，再执行 `migrations/rollback/014_resource_tags.sql`、`rollback/013_postreview.sql` 与 `rollback/015_metadata_resolver.sql`。文献题录与标签字段位于既有 JSONB 元数据中，回滚镜像后仍可读。
+6. 验收：上传数据集并在校验后确认直接可见，管理员在内容审核页通过或不通过（不通过应下架并回到草稿）；上传带完整题录和不带题录的合成 PDF，核对题录自动识别、标签必选、多篇逐篇结果和“我的资源”单行展开；标签写接口须用普通账号复核 403。联网识别另按 L0 无审计、L1 命中覆盖、断网不影响发布三步核对。

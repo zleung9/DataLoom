@@ -782,3 +782,13 @@ dialog:has(form.desk){border:0;border-radius:14px;max-height:85vh;width:min(540p
   .publications.literature th:nth-child(7),.publications.literature td:nth-child(7){width:64px;min-width:64px;font-size:12px}
   .publications .lit-sub{display:none}
 }
+
+/* Branch C: bibliographic source badge, manual retry and resolver settings. */
+.metadata-line{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin-bottom:.65rem}
+.meta-source{display:inline-block;border-radius:999px;padding:4px 10px;background:#e7f1ef;color:#0f5f55;font-size:13px;font-weight:650}
+.meta-confidence{font-size:13px;color:#5b6b7a}
+.metadata-line button.secondary{margin:0}
+.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.75rem;margin-bottom:.75rem}
+.meta-grid label{display:grid;gap:.3rem;font-size:13px;color:#40515f}
+.meta-grid input,.meta-grid select{width:100%;padding:8px 10px;border:1px solid #cbdcd7;border-radius:7px;background:white;font:inherit}
+@media (max-width:620px){.meta-grid{grid-template-columns:1fr}.metadata-line{gap:.4rem}}
