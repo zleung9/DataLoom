@@ -1,9 +1,11 @@
-"""Isolated PG acceptance for version attribution, key delivery and full cells."""
+"""Isolated PG acceptance for direct publication, post-review, version attribution,
+key delivery and full cells. Requires atlas_checkNNNN plus its _polymer sibling
+and ATLAS_STORAGE_ROOT below /tmp/transfer-; migrations 001-014 must be loaded."""
 
 import csv, hashlib, io, os, re, secrets
 from sqlalchemy.engine import make_url
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -82,8 +84,8 @@ def publish(token, files, target="", base=""):
         metadata=dict(message="append", purposes=["预训练", "结构化"])
         if target
         else dict(
-            name="Studio QA " + suffix,
-            slug="studio-" + suffix,
+            name="Studio QA " + suffix + " " + secrets.token_hex(2),
+            slug="studio-" + suffix + "-" + secrets.token_hex(2),
             description="isolated UI regression",
             category="test",
             tags=["研究标签", "后训练"],
@@ -109,9 +111,22 @@ def publish(token, files, target="", base=""):
             content=data,
         )
     req(url + "/validate", token, "POST")
-    req(url + "/publish", token, "POST", 403)
-    req(url + "/submit?revision=2",token,"POST")
-    return req(url + "/publish?revision=3", release, "POST")["result"]["resource_id"]
+    job = req(url, token)
+    # v0.6.1: validate publishes immediately and queues a post-publication review.
+    assert job["state"] == "published", job
+    assert job["post_review"]["status"] == "pending", job["post_review"]
+    assert all(f["verified"] for f in job["spec"]["files"])
+    with app.SessionLocal() as db:
+        assert (
+            db.scalar(
+                text(
+                    "select action from dl_events where job=:j order by revision desc limit 1"
+                ),
+                dict(j=job["id"]),
+            )
+            == "autopublish"
+        )
+    return job["result"]["resource_id"], job
 
 
 long = "开头\n" + "中文测试<>&" * 310 + "\n尾部校验✓"
@@ -143,9 +158,36 @@ try:
     down = issue(c, "download")
     up = issue(a, "upload")
     req("auth/api-keys/" + keys[-1][1] + "/reveal", b, "POST", 404)
-    resource = publish(up, files)
-    publish(issue(d, "upload"), {"next.csv": b"a,b\n1,2\n"}, resource, "1")
+    resource, first = publish(up, files)
     path = "polymer/datasets/" + resource
+    # Ordinary users cannot act on the post-publication review.
+    req(
+        "uploads/" + first["id"] + "/postapprove?revision=" + str(first["revision"]),
+        up,
+        "POST",
+        403,
+    )
+    req(
+        "uploads/" + first["id"] + "/postreject?revision=" + str(first["revision"]),
+        up,
+        "POST",
+        403,
+        json={"reason": "普通用户尝试复核"},
+    )
+    before = req(path, c)
+    req(
+        "uploads/" + first["id"] + "/postapprove?revision=" + str(first["revision"]),
+        release,
+        "POST",
+    )
+    approved = req("uploads/" + first["id"], a)
+    # Approving afterwards must not publish a second resource or bump the version.
+    assert approved["state"] == "published"
+    assert approved["post_review"]["status"] == "approved"
+    assert approved["result"]["resource_id"] == resource
+    after = req(path, c)
+    assert before["version"] == after["version"] == "1"
+    publish(issue(d, "upload"), {"next.csv": b"a,b\n1,2\n"}, resource, "1")
     # Filters must intersect with research tags, and apply before pagination.
     for purpose in ["预训练", "结构化"]:
         data = req(f"polymer/datasets?purpose={purpose}&tag=研究标签&category=test&q={resource}&limit=1&formats=true", c)
@@ -167,6 +209,31 @@ try:
         "studio-" + suffix,
         flush=True,
     )
+    # Post-rejection: requires a reason, hides the resource and returns the job to draft.
+    rejected_id, rejected = publish(up, {"reject.csv": b"id,value\n1,2\n"})
+    rejected_path = "polymer/datasets/" + rejected_id
+    req(rejected_path, c)
+    req(
+        "uploads/" + rejected["id"] + "/postreject?revision=" + str(rejected["revision"]),
+        release,
+        "POST",
+        422,
+        json={"reason": ""},
+    )
+    req(
+        "uploads/" + rejected["id"] + "/postreject?revision=" + str(rejected["revision"]),
+        release,
+        "POST",
+        json={"reason": "合成数据缺少来源说明"},
+    )
+    refused = req("uploads/" + rejected["id"], a)
+    assert refused["state"] == "draft" and refused["error"] == "合成数据缺少来源说明"
+    assert refused["post_review"]["status"] == "rejected"
+    assert refused["post_review"]["reason"] == "合成数据缺少来源说明"
+    req(rejected_path, c, status=404)
+    mine = req("jobs?mine=true&job_id=" + rejected["id"], a)["items"]
+    assert mine[0]["state"] == "draft" and refused["post_review"]["reason"] in mine[0]["error"]
+    print("Post-publication approve/reject, reason and visibility OK")
     for f in req(path + "/files?version=1", c)["items"]:
         url = "polymer/files/" + f["id"] + "/preview?version=1&offset=20"
         assert req(url, down)["truncated"][0][1]
