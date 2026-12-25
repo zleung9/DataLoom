@@ -10,6 +10,7 @@ dependencies = [
   "psycopg[binary]>=3.2,<4",
   "python-multipart>=0.0.9,<1",
   "cryptography>=44,<47",
+  "pypdf>=6,<8",
 ]
 
 [project.optional-dependencies]

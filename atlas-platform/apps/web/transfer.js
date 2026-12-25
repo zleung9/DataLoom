@@ -25,6 +25,25 @@ const jobLabels = {
   ready: "可下载",
   expired: "已清理",
 };
+const literatureDropped = new WeakMap();
+const isPDF = (f) => /\.pdf$/i.test(f.name || "");
+function literatureUploadFiles(form, m) {
+  if (m !== "literature" || get("target")) return selectedFiles(form);
+  return [...(literatureDropped.get(form) || []), ...selectedFiles(form)];
+}
+function droppedList(form) {
+  const box = form.querySelector("[data-drop-list]"),
+    files = literatureUploadFiles(form, "literature"),
+    pdfs = files.filter(isPDF);
+  if (!box) return;
+  box.textContent = files.length
+    ? "待上传 " + pdfs.length + " 篇 PDF · " +
+      files.map((f) => f.name).join("、")
+    : "尚未选择文件";
+}
+function savedLabel(j) {
+  return j.state === "published" ? "已入库" : "已入库，等待发布审核";
+}
 function jobLinks(m, id = "", version = "") {
   const args = new URLSearchParams({ target: id, base: version });
   const create =
@@ -163,15 +182,29 @@ async function center() {
       ? (await api("/polymer/datasets/" + e(id))).tags || []
       : [];
   const purposeFields = `<fieldset><legend>训练用途与数据形态（可多选）</legend><div class="chips">${purposes.map((t) => `<label><input type="checkbox" name="purpose" ${currentTags.includes(t) ? "checked" : ""} value="${t}">${t}</label>`).join("")}</div></fieldset>`;
+  const prev =
+    resume || get("replace")
+      ? await api("/uploads/" + (resume || get("replace")))
+      : null;
+  let literatureTags = [];
+  if (m === "literature" && !id && !prev) {
+    try {
+      literatureTags = (await api("/literature/tags")).items || [];
+    } catch {
+      literatureTags = [];
+    }
+  }
+  const tagSelect =
+    m === "literature" && !id
+      ? `<label>归类标签（必选）<select name="tags" required><option value="">请选择归类标签</option>${literatureTags.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("")}</select></label>${
+          literatureTags.length
+            ? ""
+            : '<p class="meta">暂无可用标签，请联系平台管理员维护归类标签。</p>'
+        }`
+      : "";
+  const literatureFields = `<label class="dropzone" data-drop="literature"><strong>拖入 PDF 文件</strong><span>松手进入待上传列表；也可点击此处选择；一次可拖入多篇，逐篇独立入库。</span><small data-drop-list role="status">尚未选择文件</small><input type="file" name="files" multiple accept=".pdf,.md,.png,.jpg,.jpeg" hidden></label><p class="meta">题录在上传后从 PDF 自动识别（内置信息 → XMP → 字号版式 → DOI → 文件名）。识别失败时用文件名兜底，不阻断上传。</p><details class="literature-manual"><summary>手工覆盖题录（可选）</summary><p class="meta">留空即采用自动识别结果；手工填写的内容优先。</p>${field("title", "论文题目")}${field("doi", "DOI")}${field("authors", "作者，用逗号分隔")}${field("year", "年份")}${field("venue", "期刊")}${field("abstract", "摘要")}</details>${tagSelect}`;
   const fields = {
-    literature:
-      field("title", "论文题目", true) +
-      field("doi", "DOI（可选）") +
-      field("authors", "作者，用逗号分隔") +
-      field("year", "年份") +
-      field("venue", "期刊") +
-      field("category", "分类") +
-      field("abstract", "摘要"),
+    literature: literatureFields,
     polymer:
       field("name", "数据集名称", true) +
       field("slug", "目录短名（可选）") +
@@ -189,17 +222,17 @@ async function center() {
   const help = {
     literature: id
       ? "只追加 Markdown 或图片，不替换已有文件。"
-      : "选择一份 PDF，可附带 Markdown 和 PNG、JPEG。图片链接使用相对路径。",
+      : "拖入一份或多份 PDF；题录自动识别，归类标签必选。单篇可附带 Markdown 和 PNG、JPEG。",
     polymer:
       "支持 CSV、TSV、JSON、JSONL、Parquet、XYZ、TXT、MD。新版本追加文件，同名路径不会被覆盖。",
     bench: id
       ? "请上传 results.jsonl，审核后向模块用户公开。个人试答请进入具体题目提交。"
       : "请上传 questions.jsonl 和引用的 PNG、JPEG。题库发布后可另行提交成绩。",
   };
-  const prev =
-    resume || get("replace")
-      ? await api("/uploads/" + (resume || get("replace")))
-      : null;
+  const folder =
+    m === "literature" && !id && !prev
+      ? '<input type="file" name="folder" webkitdirectory multiple hidden>'
+      : '<label>或选择文件夹（保留内部目录）<input type="file" name="folder" webkitdirectory multiple></label>';
   return (
     back +
     title(
@@ -221,8 +254,8 @@ async function center() {
       `<form class="desk" data-desk="upload" data-mod="${m}">
  ${prev ? prev.spec.files.map((f) => esc(f.path) + " " + size(f.received) + " / " + size(f.size)).join("<br>") : (id ? (m === "polymer" ? purposeFields : "") : fields[m]) + (m === "polymer" ? field("message", "版本说明") : "")}
  ${m === "bench" ? `<a href="/static/${id ? "results" : "questions"}.jsonl" download>下载 JSONL 示例</a>` : ""}
- <label>选择文件（可多选）<input type="file" name="files" multiple></label>
- <label>或选择文件夹（保留内部目录）<input type="file" name="folder" webkitdirectory multiple></label>
+ ${m === "literature" && !id && !prev ? "" : '<label>选择文件（可多选）<input type="file" name="files" multiple></label>'}
+ ${folder}
  <progress hidden></progress><output role="status"></output><div class="chips"><button class="primary">上传并校验</button><button type="button" class="secondary" data-pause hidden>暂停</button></div></form>` +
         note,
     )
@@ -294,7 +327,7 @@ async function deskUpload(form, m, fd, out, batch = null) {
   const picked = new Map(),
     files = [];
   for (const [path, f] of batch?.files ||
-    selectedFiles(form).map((f) => [localName(f), f])) {
+    literatureUploadFiles(form, m).map((f) => [localName(f), f])) {
     if (picked.has(path) || !f.size) throw Error("文件为空或同名 · " + path);
     picked.set(path, f);
     out.textContent = "计算 SHA-256 · " + path;
@@ -390,6 +423,45 @@ async function deskUpload(form, m, fd, out, batch = null) {
     api(base + "/validate", { method: "POST" }, k),
   );
 }
+function dropZone(ev) {
+  return ev.target.closest?.("[data-drop=literature]") || null;
+}
+app.addEventListener("dragover", (ev) => {
+  const zone = dropZone(ev);
+  if (!zone) return;
+  ev.preventDefault();
+  zone.classList.add("drag-over");
+});
+app.addEventListener("dragleave", (ev) => {
+  const zone = dropZone(ev);
+  if (zone && !zone.contains(ev.relatedTarget)) zone.classList.remove("drag-over");
+});
+app.addEventListener("drop", (ev) => {
+  const zone = dropZone(ev);
+  if (!zone) return;
+  ev.preventDefault();
+  zone.classList.remove("drag-over");
+  const form = zone.closest("form"),
+    incoming = [...(ev.dataTransfer?.files || [])];
+  if (!incoming.some(isPDF)) {
+    toast("请拖入 PDF 文件");
+    return;
+  }
+  literatureDropped.set(form, [...(literatureDropped.get(form) || []), ...incoming]);
+  droppedList(form);
+  const out = form.querySelector("output");
+  if (out)
+    out.textContent =
+      "已加入待上传列表 · " +
+      incoming.filter(isPDF).length +
+      " 篇 PDF、" +
+      incoming.filter((f) => !isPDF(f)).length +
+      " 个附件";
+});
+app.addEventListener("change", (ev) => {
+  const zone = ev.target.closest?.("[data-drop=literature]");
+  if (zone && ev.target.type === "file") droppedList(zone.closest("form"));
+});
 app.addEventListener("submit", async (ev) => {
   const form = ev.target;
   if (!form.dataset.desk) return;
@@ -406,8 +478,88 @@ app.addEventListener("submit", async (ev) => {
         return;
       }
     } else if (form.dataset.desk === "upload") {
+      if (
+        m === "literature" &&
+        !get("target") &&
+        !get("resume") &&
+        !get("replace")
+      ) {
+        const chosen = literatureUploadFiles(form, m),
+          pdfs = chosen.filter(isPDF);
+        if (!pdfs.length) throw Error("请拖入或选择至少一份 PDF");
+        if (!fd.get("tags")) throw Error("请选择归类标签");
+        const extras = chosen.filter((f) => !isPDF(f));
+        if (pdfs.length > 1 && extras.length)
+          throw Error(
+            "一次上传多篇 PDF 时不附带其他文件；请先上传 PDF，再到“更新文献”补充附件",
+          );
+        const jobs = pdfs.map((pdf) => ({
+          files:
+            pdfs.length === 1 && extras.length
+              ? chosen.map((f) => [localName(f), f])
+              : [[localName(pdf), pdf]],
+          entry: {},
+        }));
+        const results = [];
+        for (const [index, item] of jobs.entries()) {
+          out.textContent =
+            "正在上传第 " +
+            (index + 1) +
+            " / " +
+            jobs.length +
+            " 篇 · " +
+            pdfs[index].name;
+          try {
+            results.push({
+              name: pdfs[index].name,
+              ok: true,
+              job: await deskUpload(form, m, fd, out, item),
+            });
+          } catch (err) {
+            results.push({ name: pdfs[index].name, ok: false, error: err.message });
+          }
+        }
+        out.innerHTML =
+          "<strong>逐篇结果</strong>" +
+          results
+            .map(
+              (r) =>
+                '<p class="' +
+                (r.ok ? "" : "danger") +
+                '">' +
+                esc(r.name) +
+                " · " +
+                (r.ok
+                  ? esc(savedLabel(r.job)) +
+                    " · " +
+                    link("mine?job=" + r.job.id, "查看")
+                  : esc("失败：" + r.error)) +
+                "</p>",
+            )
+            .join("");
+        const failed = chosen.filter((f) =>
+          results.some((r) => !r.ok && r.name === f.name),
+        );
+        literatureDropped.set(form, failed);
+        if (form.elements.files) form.elements.files.value = "";
+        droppedList(form);
+        const okCount = results.filter((r) => r.ok).length;
+        const pending = results.filter(
+          (r) => r.ok && r.job.state !== "published",
+        ).length;
+        toast(
+          okCount === pdfs.length
+            ? (pending ? "已入库，等待发布审核 · " : "已入库 · ") +
+                okCount +
+                " 篇"
+            : "已入库 " + okCount + " 篇，失败 " + (pdfs.length - okCount) + " 篇",
+        );
+        btn.disabled = failed.length > 0;
+        if (!failed.length) navigate("mine");
+        return;
+      }
       const j = await deskUpload(form, m, fd, out);
-      toast("已保存为私人草稿");
+      toast(m === "literature" ? savedLabel(j) : "已保存为私人草稿");
       navigate("mine?job=" + j.id);
       return;
     } else {
@@ -487,7 +639,11 @@ app.addEventListener("click", async (ev) => {
         api("/uploads/" + id + "/" + op, { method: "POST" }, k),
       );
       if (outcome.state === "published")
-        toast("已发布 · " + outcome.result.resource_id);
+        toast(
+          (m === "literature" ? "已入库" : "已发布") +
+            " · " +
+            outcome.result.resource_id,
+        );
       await renderPage();
     }
   } catch (err) {

@@ -215,6 +215,14 @@ async function publicationPage() {
       r = j.result,
       meta = t.metadata || {},
       name = meta.title || meta.name || t.target || j.id,
+      literature = j.module === "literature" && !review,
+      firstAuthor = Array.isArray(meta.authors)
+        ? meta.authors[0] || ""
+        : String(meta.authors || "")
+            .split(/[,，;；]/)[0]
+            .trim(),
+      tag = (Array.isArray(meta.tags) ? meta.tags[0] : meta.tags) || meta.category || "",
+      summary = [firstAuthor, meta.year, tag].filter(Boolean).join(" · "),
       editable = ["draft", "rejected"].includes(s),
       ops = review
         ? {
@@ -263,10 +271,8 @@ async function publicationPage() {
           "</code></p>",
       )
       .join("");
-    const detail =
-      "<details " +
-      (get("job") ? "open" : "") +
-      '><summary>详情与校验</summary><div class="manifest">' +
+    const manifest =
+      '<div class="manifest">' +
       (t.target
         ? "基于 " +
           esc(t.target) +
@@ -299,7 +305,24 @@ async function publicationPage() {
             "</p>",
         )
         .join("") +
-      "</div></details>";
+      "</div>";
+    const detail = literature
+      ? '<details class="lit-row" ' +
+        (get("job") === j.id ? "open" : "") +
+        "><summary><span class=\"lit-title\">" +
+        esc(name) +
+        "</span>" +
+        (summary
+          ? '<span class="lit-sub">' + esc(summary) + "</span>"
+          : "") +
+        "</summary>" +
+        manifest +
+        "</details>"
+      : "<details " +
+        (get("job") ? "open" : "") +
+        '><summary>详情与校验</summary>' +
+        manifest +
+        "</details>";
     const edition =
       s === "published" && canUpload(j.module) && j.owner_id === state.user.id
         ? j.module === "literature"
@@ -333,10 +356,7 @@ async function publicationPage() {
         : "";
     return [
       boxes(j),
-      "<b>" +
-        esc(name) +
-        "</b>" +
-        detail +
+      (literature ? detail : "<b>" + esc(name) + "</b>" + detail) +
         (j.error ? '<p class="danger">' + esc(j.error) + "</p>" : ""),
       labels[j.module],
       esc((r.version || "").slice(0, 12)) + " · R" + j.revision,
@@ -378,7 +398,7 @@ async function publicationPage() {
         "操作",
       ],
       rows,
-      "publications",
+      "publications" + (!review && parts[1] === "literature" ? " literature" : ""),
     ) +
     pager(d)
   );

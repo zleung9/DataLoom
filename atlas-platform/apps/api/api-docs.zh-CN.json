@@ -204,6 +204,33 @@
       "access": "登录会话或literature:read 密钥",
       "auth": "either"
     },
+    "GET /api/v1/literature/tags": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "读取文献归类标签",
+      "description": "上传文献前读取管理员维护的启用标签，按排序值返回。停用的标签不会出现在结果中，历史文献的原标签保持不变。需要文献模块读取权限。",
+      "access": "登录会话或literature:read 密钥",
+      "auth": "either"
+    },
+    "POST /api/v1/literature/tags": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "新增文献归类标签",
+      "description": "仅平台管理员可新增。标签名最长 60 字符且不能重复，重复时返回 409。新标签写入 dl_resource_tags，默认启用。普通用户或模块管理员调用返回 403。",
+      "access": "仅平台管理员登录会话",
+      "auth": "session"
+    },
+    "PATCH /api/v1/literature/tags/{tag_id}": {
+      "tags": [
+        "文献检索与下载"
+      ],
+      "summary": "修改或停用文献归类标签",
+      "description": "仅平台管理员可修改名称、排序或启用状态。停用只隐藏标签，不删除记录，避免历史文献失去归类。标签编号不存在时返回 404，重名返回 409。",
+      "access": "仅平台管理员登录会话",
+      "auth": "session"
+    },
     "GET /api/v1/literature/search": {
       "tags": [
         "文献检索与下载"
@@ -452,7 +479,7 @@
         "文件传输与任务"
       ],
       "summary": "创建上传任务",
-      "description": "先提交模块、文件清单和元数据，取得任务及文件编号，再逐片发送文件。网络中断后用相同的 Idempotency-Key 和原清单重试，避免重复建单。保存 id 和 spec.files 中的 file_id。若返回 409，先检查路径重名及幂等键是否被其他清单占用。",
+      "description": "先提交模块、文件清单和元数据，取得任务及文件编号，再逐片发送文件。网络中断后用相同的 Idempotency-Key 和原清单重试，避免重复建单。保存 id 和 spec.files 中的 file_id。若返回 409，先检查路径重名及幂等键是否被其他清单占用。文献首次上传必须选择一个启用归类标签；题目、作者、年份、期刊和 DOI 留空时由本地 PDF 识别补齐，识别结果记录在 metadata.detected，来源记录在 metadata.source，识别失败以文件名兜底且不阻断上传。",
       "access": "模块 upload 密钥",
       "auth": "key"
     },

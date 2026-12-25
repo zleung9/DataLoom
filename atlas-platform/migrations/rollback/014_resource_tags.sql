@@ -1,0 +1,3 @@
+BEGIN;
+DROP TABLE IF EXISTS dl_resource_tags;
+COMMIT;

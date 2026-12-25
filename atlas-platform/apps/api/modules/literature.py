@@ -71,6 +71,16 @@ class LiteratureService:
          where metadata->>'{col}'<>'' and metadata->>'{col}' ilike :q group by 1"""
         return page(self.db, sql, "n desc,name", dict(q=pattern(q)), limit, offset)
 
+    def tags(self):
+        """Enabled literature categories maintained by platform administrators."""
+        rows = self.db.execute(
+            text(
+                """select id,name,module,sort from dl_resource_tags
+                where module='literature' and enabled=true order by sort,name"""
+            )
+        ).mappings()
+        return dict(items=[dict(row) for row in rows])
+
     def paper(self, paper_id):
         return one(
             self.db,

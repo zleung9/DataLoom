@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from . import batches
 from .polymer import PURPOSES
-from ..services import storage
+from ..services import pdfmeta, storage
 
 
 def require(ok, message, code=422):
@@ -69,6 +69,49 @@ def lock(db, name):
     db.execute(text("select pg_advisory_xact_lock(hashtext(:name))"), dict(name=name))
 
 
+def literature_tags(db, submitted, prior=None):
+    """Return the single enabled category tag, or reject an invalid choice."""
+    prior = prior or {}
+    tags = strings({"tags": submitted}, "tags") if submitted else []
+    if not tags:
+        # A revision keeps the tag recorded when the paper was first uploaded.
+        tags = prior.get("tags") or (
+            [prior["category"]] if prior.get("category") else []
+        )
+        require(tags, "请选择归类标签")
+        return list(tags)[:1]
+    require(len(tags) == 1, "归类标签只能选择一个")
+    row = db.execute(
+        text(
+            "select name from dl_resource_tags where module='literature' and enabled=:on and name=:name"
+        ),
+        dict(on=True, name=tags[0]),
+    ).first()
+    require(row, "标签无效或已停用")
+    return [row[0]]
+
+
+def merge_literature_metadata(m, detected, prior=None):
+    """Fill blank bibliographic fields from local detection, never replacing input."""
+    prior = prior or {}
+    title = field(m, "title", n=2000) or detected.get("title", "")
+    require(title, "需要题目")
+    doi = (
+        field(m, "doi")
+        or detected.get("doi", "")
+        or prior.get("doi", "")
+    )
+    submitted = strings(m, "authors") if m.get("authors") else []
+    authors = submitted or detected.get("authors") or prior.get("authors") or []
+    year = str(m.get("year") or detected.get("year") or "")
+    venue = (
+        field(m, "venue")
+        or detected.get("venue", "")
+        or prior.get("venue", "")
+    )
+    return dict(title=title, doi=doi, authors=authors, year=year, venue=venue)
+
+
 def literature(api, db, j, write):
     s = j["spec"]
     m = s["metadata"]
@@ -119,16 +162,16 @@ def literature(api, db, j, write):
         }
         require(len(old) + len(files) <= 100, "附件数超限")
     pdf = None
+    pdf_bytes = b""
     md = None
     for f in files:
         name = f["path"]
         require(name not in old, name + " 已存在，不能覆盖", 409)
         if name.lower().endswith(".pdf"):
             require(not pdf and not attach, "新建只接受一份 PDF，补充附件不能替换原文")
-            with obj(api, f).open("rb") as stream:
-                require(stream.read(5) == b"%PDF-", name + " PDF 文件头错误")
-                stream.seek(max(0, f["size"] - 2048))
-                require(b"%%EOF" in stream.read(), name + " PDF 不完整")
+            pdf_bytes = obj(api, f).read_bytes()
+            require(pdf_bytes[:5] == b"%PDF-", name + " PDF 文件头错误")
+            require(b"%%EOF" in pdf_bytes[-2048:], name + " PDF 不完整")
             pdf = f
             f["mime"] = "application/pdf"
         elif name.lower().endswith(".md"):
@@ -152,12 +195,25 @@ def literature(api, db, j, write):
             )
     if not attach:
         require(pdf, "需要 PDF 原文")
+        prior = {}
+        if revise:
+            row = db.execute(
+                text("select metadata from atlas_literature.papers where id=:p"),
+                dict(p=pid),
+            ).first()
+            if row and row[0]:
+                prior = row[0] if isinstance(row[0], dict) else json.loads(row[0])
+        detected = pdfmeta.extract(pdf_bytes, Path(pdf["path"]).name)
+        filled = merge_literature_metadata(m, detected, prior)
+        title, authors, venue = filled["title"], filled["authors"], filled["venue"]
+        tags = literature_tags(db, m.get("tags"), prior)
         doi = re.sub(
-            r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", field(m, "doi").lower()
+            r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)",
+            "",
+            filled["doi"].strip().lower(),
         )
         require(not doi or re.fullmatch(r"10\.\d{4,9}/\S+", doi), "DOI 格式无效")
-        title = field(m, "title", True, 2000)
-        year = str(m.get("year", ""))
+        year = filled["year"]
         require(not year or re.fullmatch(r"\d{4}", year), "year 应为四位年份")
         same = db.scalar(
             text(
@@ -181,17 +237,19 @@ def literature(api, db, j, write):
             p=pid,
             d=doi or None,
             t=title,
-            a=json.dumps(strings(m, "authors")),
+            a=json.dumps(authors),
             src=field(m, "source") or "Atlas",
             abstract=field(m, "abstract", n=50000),
             meta=json.dumps(
                 dict(
                     year=year,
-                    tags=strings(m, "tags"),
-                    category=field(m, "category"),
-                    venue=field(m, "venue"),
+                    tags=tags,
+                    category=tags[0],
+                    venue=venue,
                     has_md=bool(md),
                     pdf_sha256=pdf["sha256"],
+                    detected=detected,
+                    source=detected.get("source", "filename"),
                 )
             ),
         )
