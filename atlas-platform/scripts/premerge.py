@@ -6,7 +6,7 @@ Runs the checks GitHub Actions runs, so a green local run means a green PR:
 * pytest (SQLite suite plus the PostgreSQL suites, using a throwaway instance)
 * node --test tests/test_web_key.mjs
 * uv lock --check
-* migrations 001-015 applied and rolled back on a scratch database
+* migrations 001-016 applied and rolled back on a scratch database
 
 Usage:
     python -m scripts.premerge           # full gate (used by CI)
@@ -179,7 +179,7 @@ def migration_smoke() -> None:
             conn.execute(path.read_text())
             say("迁移 " + path.name + " 通过")
         for path in sorted((ROOT / "migrations" / "rollback").glob("*.sql"), reverse=True):
-            if path.name.startswith(("013", "014", "015")):
+            if path.name.startswith(("013", "014", "015", "016")):
                 conn.execute(path.read_text())
                 say("回滚 " + path.name + " 通过")
 
