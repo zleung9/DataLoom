@@ -204,17 +204,22 @@ def once():
                 if isinstance(exc, HTTPException)
                 else "导出未完成，请检查文件或重新提交",
             )
-        db.execute(
-            text("""update transfer_events set status=:state,bytes=:n,sha256=:h,error=:error,completed_at=now()
+        try:
+            with db.begin_nested():
+                db.execute(
+                    text("""update transfer_events set status=:state,bytes=:n,sha256=:h,error=:error,completed_at=now()
             where external_id=:id and resource_type='job-export' and status='queued'"""),
-            dict(
-                id=jid,
-                state="completed" if j["state"] == "ready" else "failed",
-                n=j["result"].get("size", 0),
-                h=j["result"].get("sha256"),
-                error=j["error"],
-            ),
-        )
+                    dict(
+                        id=jid,
+                        state="completed" if j["state"] == "ready" else "failed",
+                        n=j["result"].get("size", 0),
+                        h=j["result"].get("sha256"),
+                        error=j["error"],
+                    ),
+                )
+        except Exception:
+            # Audit bookkeeping must not abort the export job or stall the queue.
+            print("queue-event", jid, flush=True)
         return True
 
 

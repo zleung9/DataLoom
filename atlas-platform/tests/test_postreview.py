@@ -100,6 +100,7 @@ def atlas(tmp_path_factory):
         script("008_transfers.sql", cfg)
         script("011_publication.sql", cfg)
         script("013_postreview.sql", cfg)
+        script("016_transfer_bytes.sql", cfg)
         with connect(cfg, polymer) as db:
             db.execute(
                 """create table datasets(id text primary key,slug text unique not null,
@@ -644,3 +645,25 @@ def test_migration_round_trip_preserves_jobs(atlas):
         ).fetchone()
     assert atlas.migrated["rolled_back"]
     assert atlas.migrated["before"] == atlas.migrated["after"]
+
+
+def test_transfer_events_bytes_accept_large_export(atlas):
+    cfg = atlas.cfg
+    with connect(cfg, cfg.database) as db:
+        column = db.execute(
+            """select data_type from information_schema.columns
+            where table_name='transfer_events' and column_name='bytes'"""
+        ).fetchone()[0]
+        assert column == "bigint", column
+        db.execute(
+            """insert into transfer_events(id,operation,module,resource_type,resource_id,
+            status,bytes,request_id,client_ip,user_agent,error,started_at)
+            values('evt-large','download','polymer','job-export','job-x','queued',
+            4701767226,'req','127.0.0.1','qa','',now())"""
+        )
+        db.execute(
+            "update transfer_events set status='completed' where id='evt-large'"
+        )
+        assert db.execute(
+            "select bytes from transfer_events where id='evt-large'"
+        ).fetchone()[0] == 4701767226
