@@ -1,0 +1,12 @@
+#!/bin/sh
+# Local merge gate: refuse to push when the quick checks fail.
+# Enable once with:  git config core.hooksPath .githooks
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root/atlas-platform"
+
+if [ -x .venv/bin/python ]; then
+  exec .venv/bin/python -m scripts.premerge --quick
+fi
+exec python3 -m scripts.premerge --quick
