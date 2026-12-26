@@ -65,7 +65,7 @@ Issue 用于追踪问题。方案智能体根据已确认的需求生成执行�
 | 反馈与 GitHub | 内部备注不可见、过期稿、敏感稿、重复审批、双击、限流、权限丢失、远端成功后崩溃、共享关联、重开去重、暂停与恢复。核验实际发出的字段。真实写测试限已授权测试仓库 |
 | 迁移、Worker、清理 | 隔离备份恢复、正确目标库、升级前后计数与业务可读性、任务中断及幂等恢复。检验跨库提交中断、被引用文件保留、回滚窗口及不可回退条件 |
 
-在项目目录运行 pytest -q、node --test tests/test_web_key.mjs 和 uv lock --check。反馈全流程测试需要 FEEDBACK_TEST_URL 指向全新专用 PostgreSQL 库，详见 tests/test_feedback.py。根据改动选用 scripts/check_transfer.py、scripts/check_ui.py、scripts/check_publication_browser.py。先读每个脚本的隔离要求，禁止把生产地址传入测试脚本；v0.6.1 的临时库准备与覆盖项见 [验收脚本运行说明](acceptance-scripts.md)。记录通过、失败、跳过及原因，不能用历史测试次数替代本次结果。
+在项目目录运行 pytest -q、node --test tests/test_web_key.mjs 和 uv lock --check；本地合并门禁与 CI 见 [ci.md](ci.md)，一条命令 `python -m scripts.premerge` 覆盖全部检查。反馈全流程测试需要 FEEDBACK_TEST_URL 指向全新专用 PostgreSQL 库，详见 tests/test_feedback.py。根据改动选用 scripts/check_transfer.py、scripts/check_ui.py、scripts/check_publication_browser.py。先读每个脚本的隔离要求，禁止把生产地址传入测试脚本；v0.6.1 的临时库准备与覆盖项见 [验收脚本运行说明](acceptance-scripts.md)。记录通过、失败、跳过及原因，不能用历史测试次数替代本次结果。
 
 ## 5. 部署、核对和 Release
 

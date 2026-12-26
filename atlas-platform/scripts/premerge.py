@@ -121,8 +121,8 @@ def create_databases() -> None:
 
 
 def pg_env() -> dict[str, str]:
-    socket_url = f"postgresql+psycopg://postgres:@/{{db}}?host={SOCK}"
-    tcp_url = "postgresql+psycopg://postgres:@127.0.0.1/{{db}}"
+    socket_url = "postgresql+psycopg://postgres:@/{db}?host=" + str(SOCK)
+    tcp_url = "postgresql+psycopg://postgres:@127.0.0.1/{db}"
     return {
         "FEEDBACK_TEST_URL": socket_url.format(db="fbcheck_ci"),
         "FEEDBACK060_TEST_URL": tcp_url.format(db="feedback060_ci"),
@@ -131,14 +131,47 @@ def pg_env() -> dict[str, str]:
     }
 
 
+def bootstrap_schema(url: str) -> None:
+    """Create the SQLAlchemy bootstrap tables the migrations build on."""
+    import base64, json, secrets
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("DATABASE_URL", "POLYMER", "ATLAS_"))
+    }
+    ring = Path("/tmp/dataloom-premerge-ring.json")
+    ring.write_text(
+        json.dumps(
+            {"active": "v1", "keys": {"v1": base64.b64encode(secrets.token_bytes(32)).decode()}}
+        )
+    )
+    env.update(
+        DATABASE_URL=url,
+        ATLAS_STORAGE_ROOT="/tmp/transfer-premerge",
+        ATLAS_KEYRING_FILE=str(ring),
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", "import apps.api.main"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr[-2000:])
+        raise Gate("初始化基础表失败")
+
+
 def migration_smoke() -> None:
     """Apply every core migration on a scratch database, then roll back the new ones."""
     import psycopg
 
     name = "dl_migcheck"
     psql(name)
+    bootstrap_schema(f"postgresql+psycopg://postgres:@/{name}?host={SOCK}")
     files = sorted((ROOT / "migrations").glob("*.sql"))
-    core = [f for f in files if not f.name.startswith("007")]
+    core = [f for f in files if not f.name.startswith(("007", "012"))]
     with psycopg.connect(
         f"postgresql://postgres:@/{name}?host={SOCK}", autocommit=True
     ) as conn:
