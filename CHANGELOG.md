@@ -1,5 +1,19 @@
 # DataLoom 更新日志
 
+## v0.6.2 · 2026-12-27
+
+### 反馈中心极简化（Issue #4）
+
+- 反馈中心保留新建反馈、我的反馈列表和详情摘要。详情展示处理阶段、GitHub 状态、解决状态、最后同步时间和最终解决说明。
+- 平台新增受控智能体的 Issue 关联和状态快照接口，校验仓库白名单、规范 Issue URL、单一主 Issue 和允许的处理阶段变化。
+- GitHub 评论、图片和需求讨论继续保留在 GitHub Issue 中，平台不保存评论副本，也不由反馈接口创建 Issue、评论或 Pull Request。
+
+### 兼容性与升级
+
+- 在现有反馈表上执行 `migrations/017_feedback_issue_snapshot.sql`。迁移只新增 Issue 关联快照字段和索引，历史反馈与旧 Worker 任务保留。
+- 受控智能体使用服务端配置的 `FEEDBACK_AGENT_KEY`，或已授权的 `feedback-agent` 服务 API Key。未配置受控身份时，关联和状态接口拒绝请求。
+- 本次代码变更未部署、未合并、未发布。回退前应停止新状态写入并按 `migrations/rollback/017_feedback_issue_snapshot.sql` 评估历史快照保留需求。
+
 ## v0.6.1 · 2026-12-26
 
 ### 数据集直接发布（Issue #2）

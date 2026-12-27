@@ -45,6 +45,7 @@ def sandbox():
         conn.exec_driver_sql("create table users(id varchar(32) primary key,role text,is_active boolean default true,must_change_passphrase boolean default false)")
         conn.exec_driver_sql("insert into users(id,role) values ('admin','admin'),('other','admin'),('owner','user'),('module','user')")
         conn.exec_driver_sql(Path("migrations/010_feedback.sql").read_text())
+        conn.exec_driver_sql(Path("migrations/017_feedback_issue_snapshot.sql").read_text())
     sessions = sessionmaker(engine)
 
     def db_session():

@@ -103,3 +103,13 @@ python -m scripts.release run "$VERSION"
 4. 网络：只需从部署容器放通 `api.crossref.org:443`、`export.arxiv.org:443`、`api.datacite.org:443`。客户端不允许跟随重定向，也不接受请求参数提供的地址。若出口需要代理，配置 `HTTPS_PROXY`，不要用 `NO_PROXY` 放行任意目标。
 5. 回滚：代码回滚到 v0.6.0 镜像即可；数据回滚前先导出 `dl_postreview`、`dl_resource_tags` 与 `dl_meta_audit`，再执行 `migrations/rollback/015_metadata_resolver.sql`、`rollback/016_transfer_bytes.sql`、`rollback/014_resource_tags.sql` 与 `rollback/013_postreview.sql`（016 在存在超大记录时拒绝回滚）。文献题录与标签字段位于既有 JSONB 元数据中，回滚镜像后仍可读。
 6. 验收：上传数据集并在校验后确认直接可见，管理员在内容审核页通过或不通过（不通过应下架并回到草稿）；上传带完整题录和不带题录的合成 PDF，核对题录自动识别、标签必选、多篇逐篇结果和“我的资源”单行展开；标签写接口须用普通账号复核 403。联网识别另按 L0 无审计、L1 命中覆盖、断网不影响发布三步核对。
+## v0.6.2 迁移说明
+
+v0.6.2 为反馈中心增加 GitHub Issue 关联与状态快照字段，保留已有反馈、事件和 Worker 任务。平台不会把 GitHub 评论写回数据库。
+
+1. 备份主库并确认旧 Worker 没有正在修改反馈记录。
+2. 在应用使用的主库执行 [`migrations/017_feedback_issue_snapshot.sql`](../migrations/017_feedback_issue_snapshot.sql)。该迁移只新增列和索引，可重复执行。
+3. 配置受控智能体身份。推荐设置 `FEEDBACK_AGENT_KEY`，或使用 purpose 为 `feedback-agent` 且带 `feedback:agent` 权限的服务 API Key。普通用户会话不能调用绑定和状态接口。
+4. 升级应用后先在隔离库验证创建、列表、详情、绑定幂等、错误仓库、重复绑定、越权和状态变化，再进行只读现场核对。
+
+回滚时停止新的状态写入并保留反馈记录。只有确认没有依赖新字段的运行版本后，才评估执行 [`migrations/rollback/017_feedback_issue_snapshot.sql`](../migrations/rollback/017_feedback_issue_snapshot.sql)。
