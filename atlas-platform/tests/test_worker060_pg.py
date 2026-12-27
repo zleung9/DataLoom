@@ -36,6 +36,7 @@ def session():
             is_active boolean default true, must_change_passphrase boolean default false)""")
         db.exec_driver_sql("insert into users(id, role) values ('reviewer','admin')")
         db.exec_driver_sql(Path("migrations/010_feedback.sql").read_text())
+        db.exec_driver_sql(Path("migrations/017_feedback_issue_snapshot.sql").read_text())
     yield sessionmaker(engine)
     engine.dispose()
 

@@ -1,4 +1,5 @@
 import json
+import hmac
 import os
 import re
 import time
@@ -72,6 +73,67 @@ class Action(Model):
 
 class Cursor(Model):
     cursor: int = Field(ge=1, lt=2**63)
+
+
+STAGES = {
+    "discussion",
+    "proposal_confirmed",
+    "approved_for_implementation",
+    "implementing",
+    "testing",
+    "released",
+    "completed",
+    "blocked",
+    "rejected",
+}
+RESOLUTIONS = {
+    "fixed",
+    "released",
+    "planned",
+    "duplicate",
+    "not_reproducible",
+    "declined",
+    "unknown",
+}
+STAGE_TRANSITIONS = {
+    "discussion": {"discussion", "proposal_confirmed", "blocked", "rejected"},
+    "proposal_confirmed": {"proposal_confirmed", "approved_for_implementation", "blocked", "rejected"},
+    "approved_for_implementation": {"approved_for_implementation", "implementing", "blocked", "rejected"},
+    "implementing": {"implementing", "testing", "blocked", "rejected"},
+    "testing": {"testing", "released", "implementing", "blocked", "rejected"},
+    "released": {"released", "completed", "testing", "blocked"},
+    "completed": {"completed"},
+    "blocked": STAGES,
+    "rejected": {"rejected"},
+}
+
+
+class IssueBinding(Model):
+    github_repo: str = Field(min_length=1, max_length=120)
+    github_issue_number: int = Field(gt=0, lt=2**63)
+    github_issue_url: str = Field(min_length=1, max_length=300)
+    github_state: Literal["open", "closed"] = "open"
+
+
+class AgentState(Model):
+    github_state: Literal["open", "closed"] | None = None
+    stage: str | None = None
+    resolution: str | None = None
+    resolution_summary: str | None = Field(default=None, max_length=4000)
+
+
+def issue_url(number: int) -> str:
+    return f"https://github.com/{NAME}/issues/{number}"
+
+
+def validate_issue_binding(body: IssueBinding):
+    check(body.github_repo == NAME, "GitHub 仓库不在允许名单内", 422)
+    check(body.github_issue_url == issue_url(body.github_issue_number), "Issue URL 格式不正确", 422)
+
+
+def agent_stage_change(current: str, target: str):
+    check(target in STAGES, "处理阶段无效", 422)
+    check(target in STAGE_TRANSITIONS.get(current, {current}), "不允许的处理阶段变化", 409)
 
 
 def check(ok, msg="状态已变化，请刷新后复核", code=409):
@@ -160,11 +222,13 @@ def event(db, f, actor, kind, message="", status=None, internal=False, nonce=Non
 
 JOIN = """ from feedback f left join feedback_github_jobs j on j.id=f.job_id
  left join feedback_reads r on r.fid=f.id and r.reader=:uid """
-SYNC = """case when j.id is null then '未提交' when j.phase='check' or (j.phase='sending' and j.lease_until<now()) then '需核对' when j.error is not null then '同步失败' when j.issue_id is null then '待同步' else '已关联' end"""
+SYNC = """case when f.github_issue_url is not null then '已关联' when j.id is null then '未提交' when j.phase='check' or (j.phase='sending' and j.lease_until<now()) then '需核对' when j.error is not null then '同步失败' when j.issue_id is null then '待同步' else '已关联' end"""
 UNREAD = """exists(select from feedback_events e where e.fid=f.id and e.id>coalesce(r.cursor_id,0) and e.actor is distinct from :uid and (:admin or not e.internal))"""
 FIELDS = (
     "f.id,f.title,f.category,f.module,f.status,f.updated_at,f.review,"
-    "case when j.issue_id is not null then j.url end as url,j.remote,j.reason,j.synced_at,"
+    "coalesce(f.github_issue_url,case when j.issue_id is not null then j.url end) as url,"
+    "coalesce(f.github_state,j.remote) as remote,j.reason,coalesce(f.last_synced_at,j.synced_at) as synced_at,"
+    "f.github_repo,f.github_issue_number,f.github_issue_url,f.github_state,f.stage,f.resolution,f.resolution_summary,"
     + SYNC
     + " as sync,"
     + UNREAD
@@ -356,6 +420,84 @@ def router(api):
             .all()
         )
         return f
+
+    def agent_auth(
+        db=Depends(api.db_session),
+        authorization: str | None = Header(None),
+        agent_key: str | None = Header(None, alias="X-Feedback-Agent-Key"),
+    ):
+        configured = os.getenv("FEEDBACK_AGENT_KEY", "")
+        if configured and agent_key and hmac.compare_digest(agent_key, configured):
+            return db
+        if hasattr(api, "authenticate_api_key"):
+            try:
+                _, key = api.authenticate_api_key(db, authorization)
+            except HTTPException:
+                key = None
+            if key and (key.purpose in {"feedback-agent", "service"} or "feedback:agent" in key.scopes):
+                return db
+        raise HTTPException(403, "仅受控智能体可更新反馈 Issue 状态")
+
+    def agent_fetch(db, id: int, lock: bool = False):
+        f = sql(
+            db,
+            "select * from feedback where id=:id" + (" for update" if lock else ""),
+            id=id,
+        ).mappings().first()
+        check(f, "反馈不存在", 404)
+        return f
+
+    @r.post("/feedback/{id}/github")
+    def bind_issue(id: int, body: IssueBinding, db=Depends(agent_auth)):
+        validate_issue_binding(body)
+        f = agent_fetch(db, id, True)
+        current_number = f.get("github_issue_number")
+        if current_number is None and f.get("job_id"):
+            current_number = sql(
+                db, "select number from feedback_github_jobs where id=:id", id=f["job_id"]
+            ).scalar()
+        if current_number is not None:
+            check(current_number == body.github_issue_number, "反馈已绑定其他 GitHub Issue", 409)
+        sql(
+            db,
+            """update feedback set github_repo=:repo,github_issue_number=:number,
+               github_issue_url=:url,github_state=:state,last_synced_at=now(),updated_at=now()
+               where id=:id""",
+            repo=body.github_repo,
+            number=body.github_issue_number,
+            url=body.github_issue_url,
+            state=body.github_state,
+            id=id,
+        )
+        db.commit()
+        return {
+            "id": id,
+            "github_repo": body.github_repo,
+            "github_issue_number": body.github_issue_number,
+            "github_issue_url": body.github_issue_url,
+            "github_state": body.github_state,
+        }
+
+    @r.patch("/feedback/{id}/agent-state")
+    def update_agent_state(id: int, body: AgentState, db=Depends(agent_auth)):
+        changes = body.model_dump(exclude_unset=True)
+        check(changes, "至少提供一个状态字段", 422)
+        f = agent_fetch(db, id, True)
+        if "github_state" in changes:
+            check(f.get("github_issue_number") is not None, "反馈尚未绑定 GitHub Issue", 409)
+        if "stage" in changes:
+            agent_stage_change(f.get("stage") or "discussion", changes["stage"])
+        if "resolution" in changes:
+            check(changes["resolution"] in RESOLUTIONS, "解决状态无效", 422)
+        assignments = []
+        params = {"id": id}
+        for key, value in changes.items():
+            assignments.append(f"{key}=:{key}")
+            params[key] = value
+        assignments.extend(["last_synced_at=now()", "updated_at=now()"])
+        sql(db, "update feedback set " + ",".join(assignments) + " where id=:id", **params)
+        db.commit()
+        return dict(sql(db, "select id,github_state,stage,resolution,resolution_summary,last_synced_at from feedback where id=:id", id=id).mappings().one())
 
     @r.post("/feedback/{id}/read")
     def read(id: int, body: Cursor, ctx=Depends(auth)):

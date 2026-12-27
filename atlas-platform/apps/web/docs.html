@@ -71,8 +71,9 @@
   "category": "体验优化", "module": "文献库"
 }</pre>
             </li>
-            <li>使用提交者会话和返回的 <code>id</code> <a data-api="GET /api/v1/feedback/{id}">查看反馈详情</a>。检查 <code>status</code> 和 <code>events</code>。404 时核对编号与登录账户。账户、安全、隐私和保密问题仅在站内处理。</li>
-            <li>继续用本人会话按原编号查看详情。仅平台管理员批准独立脱敏稿后，后台才会异步创建 GitHub Issue。<code>sync</code> 为“待同步”时稍后再查，“已关联”时通过 <code>url</code> 查看公开条目，<code>remote</code> 表示远端状态。同步失败或需核对时联系管理员，避免重复提交。</li>
+             <li>使用提交者会话和返回的 <code>id</code> <a data-api="GET /api/v1/feedback/{id}">查看反馈详情</a>。详情只展示反馈摘要、<code>github_issue_url</code>、<code>github_state</code>、<code>stage</code>、<code>resolution</code>、<code>resolution_summary</code> 和 <code>last_synced_at</code>。404 时核对编号与登录账户。</li>
+             <li>受控智能体在本地完成 GitHub Issue 创建或核对后，使用 <code>X-Feedback-Agent-Key</code> 调用 <a data-api="POST /api/v1/feedback/{id}/github">绑定 Issue</a>，再调用 <a data-api="PATCH /api/v1/feedback/{id}/agent-state">更新状态快照</a>。仓库必须是 <code>zleung9/DataLoom</code>，Issue URL 必须与编号一致。重复绑定同一 Issue 幂等，绑定其他 Issue 返回 409。</li>
+             <li>GitHub Issue 的需求讨论、评论和图片只在 GitHub 上查看。平台不创建 Issue、评论或 Pull Request，不复制评论，也不代理评论图片。账户、安全、隐私和保密问题仅在站内处理。</li>
           </ol>
         </details>
       </section>

@@ -69,6 +69,23 @@ test("do not follow arbitrary links", () => {
   assert.doesNotMatch(env.fbSync({...detail, url: "https://example.invalid/issues/88"}), /href/);
 });
 
+test("feedback detail stays lightweight and points to GitHub", () => {
+  const {env} = fixture();
+  const html = env.fbDetail({
+    ...detail,
+    description: "合成反馈摘要",
+    stage: "testing",
+    resolution: "unknown",
+    resolution_summary: "",
+    github_issue_url: detail.url,
+    github_issue_number: 88,
+    github_state: "open",
+  }, false);
+  assert.match(html, /打开 GitHub 讨论/);
+  assert.match(html, /合成反馈摘要/);
+  assert.doesNotMatch(html, /处理记录|data-fb-events|发送回复/);
+});
+
 test("another administrator revoked the job: restore preview without touching the reply", async () => {
   const { env, root, run, timers } = fixture();
   env.state.user.role = "admin";

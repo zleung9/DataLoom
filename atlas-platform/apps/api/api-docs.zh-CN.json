@@ -663,9 +663,27 @@
         "反馈与 Issue"
       ],
       "summary": "查看处理进度与 Issue 链接",
-      "description": "读取反馈内容、可见的处理时间线和 GitHub 关联状态。内部备注只向管理员开放。将提交返回的 id 填入路径。未出现链接时先检查同步状态，稍后重查，避免重复提交。",
+      "description": "读取反馈摘要、GitHub Issue 链接、当前状态、处理阶段、解决状态、解决说明和最后同步时间。平台不在详情中复制 GitHub 评论。将提交返回的 id 填入路径。未出现链接时由受控智能体完成绑定。",
       "access": "反馈提交者或平台管理员的登录会话",
       "auth": "session"
+    },
+    "POST /api/v1/feedback/{id}/github": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "绑定 GitHub Issue",
+      "description": "受控智能体在本地创建或核对 Issue 后写回仓库、编号、规范 URL 和 open 或 closed 状态。仓库必须是 zleung9/DataLoom，URL 必须与编号一致。同一反馈只能绑定一个主 Issue，重复绑定相同 Issue 幂等，绑定不同 Issue 返回冲突。平台不会在此接口调用 GitHub API。",
+      "access": "FEEDBACK_AGENT_KEY 或受控反馈服务 API Key",
+      "auth": "key"
+    },
+    "PATCH /api/v1/feedback/{id}/agent-state": {
+      "tags": [
+        "反馈与 Issue"
+      ],
+      "summary": "更新反馈状态快照",
+      "description": "受控智能体更新 GitHub 状态、处理阶段、解决状态和最终解决说明。服务端校验阶段变化和枚举值，普通用户会话不能修改这些字段。平台只保存快照，不读取或保存 GitHub 评论。",
+      "access": "FEEDBACK_AGENT_KEY 或受控反馈服务 API Key",
+      "auth": "key"
     },
     "POST /api/v1/feedback/{id}/read": {
       "tags": [

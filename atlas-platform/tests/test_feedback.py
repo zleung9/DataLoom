@@ -103,6 +103,7 @@ def test_workflow(monkeypatch, tmp_path):
             conn.exec_driver_sql(
                 Path("migrations/" + name + "010_feedback.sql").read_text()
             )
+        conn.exec_driver_sql(Path("migrations/017_feedback_issue_snapshot.sql").read_text())
     c = TestClient(app.app)
     tokens = {}
     ids = {}

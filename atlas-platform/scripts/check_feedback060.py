@@ -53,6 +53,7 @@ def setup(args):
 
     with app.engine.begin() as db:
         db.exec_driver_sql(Path("migrations/010_feedback.sql").read_text())
+        db.exec_driver_sql(Path("migrations/017_feedback_issue_snapshot.sql").read_text())
     return app, worker
 
 

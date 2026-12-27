@@ -1,0 +1,13 @@
+BEGIN;
+SET LOCAL search_path=public;
+DROP INDEX IF EXISTS feedback_stage_updated;
+DROP INDEX IF EXISTS feedback_github_issue_url_idx;
+ALTER TABLE feedback DROP COLUMN IF EXISTS github_repo;
+ALTER TABLE feedback DROP COLUMN IF EXISTS github_issue_number;
+ALTER TABLE feedback DROP COLUMN IF EXISTS github_issue_url;
+ALTER TABLE feedback DROP COLUMN IF EXISTS github_state;
+ALTER TABLE feedback DROP COLUMN IF EXISTS stage;
+ALTER TABLE feedback DROP COLUMN IF EXISTS resolution;
+ALTER TABLE feedback DROP COLUMN IF EXISTS resolution_summary;
+ALTER TABLE feedback DROP COLUMN IF EXISTS last_synced_at;
+COMMIT;
